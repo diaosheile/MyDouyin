@@ -25,6 +25,9 @@ const KV_PREFS = "prefs";
 
 const REQUEST_TIMEOUT_MS = 12_000;
 const LISTING_TTL_MS = 60_000;
+const THUMBS_TIMEOUT_MS = 3000;
+const THUMBS_TTL_MS = 10 * 60_000; // a drive signs their addresses for longer
+const THUMBS_RETRY_MS = 10 * 60_000;
 
 // A server's id comes from its address and account, so every device names the
 // same file alike and a watch history carried over still opens it.
@@ -282,6 +285,58 @@ export async function listDir(srv: Server, path: string, fresh?: boolean): Promi
   const entries = await propfind(srv.url + path.split("/").map(encodeURIComponent).join("/"), mediaHeaders(srv));
   if (!fresh) host.cacheSet(key, JSON.stringify({ at: host.nowMillis(), entries }));
   return entries;
+}
+
+async function alistPost<T>(url: string, body: unknown, token: string): Promise<T> {
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: token } : {}) },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(THUMBS_TIMEOUT_MS),
+  });
+  const r = (await resp.json()) as { code: number; message: string; data: T };
+  if (r.code !== 200) throw new DavError(r.code, r.message);
+  return r.data;
+}
+
+// listThumbs are the thumbnails, by file name, that a folder's drive makes of
+// its pictures and videos. WebDAV has no word for them; Alist and OpenList tell
+// them through their own API. A server without it is not asked again for a while.
+// All of a server's are one entry of the host's cache, which holds few.
+export async function listThumbs(srv: Server, path: string): Promise<Record<string, string>> {
+  const dav = /^(.*)\/dav(\/.*)?$/.exec(srv.url);
+  if (!dav || host.nowMillis() < Number(host.cacheGet("nothumbs:" + srv.id))) return {};
+  const kept = keptThumbs(srv)[path];
+  if (kept) return kept.thumbs;
+  const thumbs: Record<string, string> = {};
+  let signedIn = false;
+  try {
+    let token = host.cacheGet("alist:" + srv.id);
+    if (!token && srv.username) {
+      const login = { username: srv.username, password: host.secretGet("pw:" + srv.id) || "" };
+      token = (await alistPost<{ token: string }>(dav[1] + "/api/auth/login", login, "")).token;
+      host.cacheSet("alist:" + srv.id, token);
+    }
+    signedIn = true;
+    const folder = decodeURIComponent(dav[2] || "") + path || "/";
+    const list = await alistPost<{ content: Array<{ name: string; thumb: string }> | null }>(dav[1] + "/api/fs/list", { path: folder }, token);
+    for (const f of list.content || []) if (f.thumb) thumbs[f.name] = new URL(f.thumb, dav[1] + "/").href;
+  } catch (e) {
+    // One folder Alist will not list leaves the others theirs.
+    if (!signedIn || !(e instanceof DavError) || e.status === 401) {
+      host.cacheSet("alist:" + srv.id, "");
+      host.cacheSet("nothumbs:" + srv.id, String(host.nowMillis() + THUMBS_RETRY_MS));
+    }
+  }
+  host.cacheSet("thumbs:" + srv.id, JSON.stringify({ ...keptThumbs(srv), [path]: { at: host.nowMillis(), thumbs } }));
+  return thumbs;
+}
+
+type FolderThumbs = { at: number; thumbs: Record<string, string> };
+
+function keptThumbs(srv: Server): Record<string, FolderThumbs> {
+  const all = parseJSON<Record<string, FolderThumbs>>(host.cacheGet("thumbs:" + srv.id)) || {};
+  return Object.fromEntries(Object.entries(all).filter(([, f]) => host.nowMillis() - f.at < THUMBS_TTL_MS));
 }
 
 export interface SaveInput {

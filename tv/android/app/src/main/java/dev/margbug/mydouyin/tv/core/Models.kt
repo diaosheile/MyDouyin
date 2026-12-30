@@ -344,7 +344,12 @@ data class Shelf(
     val items: List<MediaCard> = emptyList(),
     val hasMore: Boolean = false,
     val cursor: String = "",
+    /** How a plugin's home asks for it to show: [SHELF_HERO], [SHELF_TOP10] or, "", a plain rail (#1828). */
+    val type: String = "",
 )
+
+const val SHELF_HERO = "hero"
+const val SHELF_TOP10 = "top10"
 
 @Serializable
 data class FeedPage(
@@ -666,6 +671,13 @@ internal val PlaySession.isDouyinShortVideo: Boolean
  * Swiped through with the phone held one way (#633, 小红书 #1723): 横屏 turns it for one video, and a wide video does
  * so by itself only under 横屏视频自动横屏播放.
  */
+/** A 红果 drama, or a plugin's short drama, which plays the same way (#1825). */
+internal val PlaySession.isShortDrama: Boolean
+    get() = source == Mode.HONGGUO || drama != null
+
+internal val MediaCard.isShortDrama: Boolean
+    get() = source == Mode.HONGGUO || (extra["contentKind"] as? JsonPrimitive)?.contentOrNull == "short_drama"
+
 internal val PlaySession.turnsForOneVideo: Boolean
     get() = isDouyinShortVideo || source.isXhs && !isLive
 
@@ -837,10 +849,18 @@ data class PluginMarketItem(
     val tags: List<String> = emptyList(),
     val official: Boolean = false,
     val iconUrl: String = "",
+    /** The subscription ([TvSettings.pluginMarketURLs]) that carries it, "" for the official market. */
+    val source: String = "",
+    /** Installing it puts the subscription's plugin in the place of an official one. */
+    val replacesOfficial: Boolean = false,
 )
 
 @Serializable
-data class PluginMarketResponse(val plugins: List<PluginMarketItem> = emptyList())
+data class PluginMarketResponse(
+    val plugins: List<PluginMarketItem> = emptyList(),
+    /** Why a source could not be read. */
+    val warning: String = "",
+)
 
 @Serializable
 data class InstalledPlugin(val id: String, val label: String = "", val version: String = "")
@@ -1202,6 +1222,8 @@ data class TvboxSources(
     val subscriptions: List<SourceEntry> = emptyList(),
     val disks: List<SourceEntry> = emptyList(),
     val lives: List<SourceEntry> = emptyList(),
+    /** The 仓 (and their 线路) of an active subscription that lists several (#1849). */
+    val depots: List<SourceEntry> = emptyList(),
     val activeSubId: String = "",
     val tmdbKey: String = "",
     val skippedType3: List<String> = emptyList(),
@@ -1385,6 +1407,41 @@ data class SavedAccount(
 @Serializable
 data class AccountsResponse(val accounts: List<SavedAccount> = emptyList())
 
+/** The signed-in user's own page (`GET /modes/{mode}/me`); its lists are the feeds `me:posts`, `me:likes`, `me:collect`. */
+@Serializable
+data class MyProfile(
+    val id: String = "",
+    val name: String = "",
+    val handle: String = "",
+    val signature: String = "",
+    val avatar: String = "",
+    val place: String = "",
+    val followers: Long = 0,
+    val following: Long = 0,
+    val likes: Long = 0,
+    /** How long a name and a bio the platform takes. */
+    val maxName: Int = 20,
+    val maxSignature: Int = 80,
+)
+
+/** `POST /modes/{mode}/me`: null leaves a part as it is; [avatar] is a square JPEG in Base64. */
+@Serializable
+data class ProfileEdit(val name: String? = null, val signature: String? = null, val avatar: String? = null)
+
+/** What the platform says of an edit it took, such as that it shows once reviewed. */
+@Serializable
+data class ProfileEdited(val note: String = "")
+
+/** A privacy setting the platform lets this account change here, its values as the platform numbers them. */
+@Serializable
+data class PrivacySetting(val key: String, val value: Int = 0, val options: List<Int> = emptyList())
+
+@Serializable
+data class PrivacySettings(val settings: List<PrivacySetting> = emptyList())
+
+@Serializable
+data class PrivacyChange(val key: String, val value: Int)
+
 @Serializable
 data class AuthStatus(val modes: Map<String, AuthModeStatus> = emptyMap())
 
@@ -1492,6 +1549,8 @@ data class TvSettings(
     val autoNextShuffle: Boolean = false,
     /** 播完暂停: a phone stops at the end of each 抖音 video, whatever [autoplayNext] is (#1820). */
     val douyinPauseAtEnd: Boolean = false,
+    /** 精简右侧栏: a phone's 抖音 rail keeps 点赞, 收藏 and 听抖音 behind one key (#1845). */
+    val douyinCompactRail: Boolean = false,
     @SerialName("danmaku") val danmakuEnabled: Boolean = true,
     val danmakuDensity: Float = 0.6f,
     @SerialName("danmakuSize") val danmakuFontScale: Float = 1.0f,
@@ -1543,7 +1602,7 @@ data class TvSettings(
     val releaseSource: String = "",
     /** The hosts [releaseSource] may be, from the core. */
     val releaseSources: List<String> = emptyList(),
-    /** Plugin-market indexes besides the official one, brought by the companion sync (#1552); kept here so a save sends them back. */
+    /** Plugin-market indexes besides the official one, brought by the companion sync (#1552) or added in 插件市场 (#1828). */
     val pluginMarketURLs: List<String> = emptyList(),
     /** 抖音, 红果短剧 and TikTok load anew each time one is switched to, not where they were left (#1154). */
     val refreshOnEnter: Boolean = false,
@@ -1794,6 +1853,7 @@ data class DiagnosticsSnapshot(
 
 /** Mode capability flags declared by comic & configurable plugins (`internal/plugin/types.go`). */
 const val CAP_READER = "reader"
+const val CAP_COMMENTS = "comments"
 const val CAP_COMIC = "comic"
 const val CAP_COMIC_SOURCES = "comic_sources"
 const val CAP_SETTINGS = "settings"

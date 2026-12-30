@@ -115,6 +115,7 @@ import dev.margbug.mydouyin.tv.ui.phone.PhoneCastSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneDockBottomClearance
 import dev.margbug.mydouyin.tv.ui.phone.EmbeddedPhoneShortFeed
 import dev.margbug.mydouyin.tv.ui.phone.PhoneLibraryScreen
+import dev.margbug.mydouyin.tv.ui.phone.PhoneMeScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneLoginSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneRemoteSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneModeDeckSheet
@@ -442,11 +443,13 @@ private fun ContentPane(vm: AppViewModel) {
         }
         Page.SEARCH -> return PhoneSearchScreen(vm)
         Page.HISTORY -> return PhoneLibraryScreen(vm)
+        Page.ME -> return PhoneMeScreen(vm)
         else -> Unit
     }
     when (vm.page) {
         Page.SEARCH -> SearchPane(vm)
         Page.HISTORY -> HistoryPane(vm)
+        Page.ME -> Unit // phones and tablets only
         Page.SETTINGS -> SettingsPane(vm)
         Page.COMPANION -> CompanionPane(vm)
         Page.FEED -> when (val ch = vm.channels) {

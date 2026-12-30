@@ -488,13 +488,13 @@ func (a *app) orbitView(c *ui.Context) {
 	ui.Box(c.Key("orbit-root")).Fill().Children(func() {
 		canvas := ui.Box(c.Key("orbit-canvas")).Fill().DragWindow().HandleInput(a.handleOrbitScroll)
 		switch {
-		case a.web.v != nil && a.web.layout, pal.dark:
+		case a.dyWeb().v != nil && a.dyWeb().layout, pal.dark:
 			canvas.Background(pal.bg)
 		default:
 			canvas.RadialGradient(ui.RadialGradient{Center: ui.Point{X: 0.5, Y: 0.46}, Oklab: true, Stops: pal.veil})
 		}
 		canvas.Children(func() {
-			if pal.dark && !(a.web.v != nil && a.web.layout) {
+			if pal.dark && !(a.dyWeb().v != nil && a.dyWeb().layout) {
 				// A faint sheen ringing the black center.
 				ui.Box(c.Key("orbit-singularity")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 					RadialGradient(ui.RadialGradient{Center: ui.Point{X: 0.5, Y: 0.5}, Radius: min(w, h) * 0.62, Oklab: true, Stops: pal.veil}).

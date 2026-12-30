@@ -1793,6 +1793,13 @@ class PlaybackController(
         if (!ep.watched) session = s.copy(episodes = s.episodes.withWatched(setOf(ep.id)))
     }
 
+    /** Gives [sessionId], a drama that plays without its episode list, the list it came to have (#1825). */
+    internal fun fillEpisodes(sessionId: String, episodes: List<Episode>, current: Int, description: String): Boolean {
+        val s = session?.takeIf { it.sessionId == sessionId && episodes.isNotEmpty() } ?: return false
+        session = s.copy(episodes = episodes, currentEpisodeIndex = current, description = description)
+        return true
+    }
+
     /** The last progress report sent; each waits for the one before, so they land in order. */
     internal var lastReport: Job? = null
         private set

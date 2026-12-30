@@ -181,8 +181,9 @@ func (a *app) openCommentGroup(sh *sheet, cid, label, target string) {
 		d.pageURL += "?comment_id=" + url.QueryEscape(cid)
 	}
 	a.group = groupPreview{open: true, data: d}
+	c := a.c
 	go func() {
-		group, err := a.c.CommentGroup(target)
+		group, err := c.CommentGroup(target)
 		a.post(func() {
 			if a.group.data == d {
 				d.group, d.loading, d.failed = group, false, err != nil

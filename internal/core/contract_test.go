@@ -49,7 +49,7 @@ func contractFixtures() map[string]any {
 	settings := defaultSettings
 	settings.DanmakuBlock = []string{"剧透"}
 	settings.DanmakuBehindHeader, settings.ShowAINotice = true, true
-	settings.AutoNextShuffle, settings.DouyinPauseAtEnd = true, true
+	settings.AutoNextShuffle, settings.DouyinPauseAtEnd, settings.DouyinCompactRail = true, true, true
 	settings.PreferredQuality = "1080P"
 	settings.BiliAudioQuality = "flac"
 	settings.YouTubeQuality = 1440
@@ -508,6 +508,7 @@ func contractFixtures() map[string]any {
 			"lives":         []tvboxLiveView{},
 			"activeSubId":   "sub-1",
 			"tmdbKey":       "",
+			"depots":        []tvboxSubView{{ID: "https://example.com/a.json", Name: "一号仓", URL: "https://example.com/a.json", Active: true}},
 			"sites":         []tvboxSiteView{{Key: "csp_Douban", Name: "豆瓣", Type: "3", Searchable: true, Active: true}},
 			"skippedType3":  []string{},
 			"localType3":    []string{"本机站"},
@@ -578,6 +579,15 @@ func contractFixtures() map[string]any {
 		"authAccounts": accountsResponse{Accounts: []SavedAccount{
 			{ID: "dev-a", Name: "Alice", Handle: "@alice", Avatar: "http://127.0.0.1:43210/api/v1/image?url=a", Active: true},
 			{ID: "dev-b", Name: "Bob"},
+		}},
+		"myProfile": MyProfile{
+			ID: "MS4wself", Name: "阿岚", Handle: "alan", Signature: "看海", Avatar: "http://127.0.0.1:43210/api/v1/image?url=me", Place: "浙江",
+			Followers: 12000, Following: 36, Likes: 98000, MaxName: 20, MaxSignature: 242,
+		},
+		"profileEdited": ProfileEdited{Note: "审核通过后展示"},
+		"privacySettings": PrivacySettings{Settings: []dy.PrivacySetting{
+			{Key: "online_status", Value: 4, Options: []int{1, 4}},
+			{Key: "view_history_permission", Value: 1, Options: []int{1, 0}},
 		}},
 		"proxyUpdate": map[string]any{
 			"proxyUrl": "http://127.0.0.1:7890",

@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import XCTest
 @testable import MyDouyin
@@ -971,6 +972,30 @@ final class LongPlayerControls1304Tests: XCTestCase {
         let off = player(.bili, at: 0)
         off.playbackEnded()
         XCTAssertEqual(off.playingCard.id, "v0")
+    }
+
+    /// #1854: the episode after one that played to its end plays by itself.
+    func testTheNextEpisodePlaysWhenOneEnds() async throws {
+        let harness = try DouyinHarness()
+        let clip = try await DouyinHarness.clip(width: 160, height: 90)
+        let episodes = #"[{"index":0,"id":"e1","title":"第1集"},{"index":1,"id":"e2","title":"第2集"}]"#
+        func session(at index: Int) -> Data {
+            Data(#"{"sessionId":"s\#(index)","source":"renren","id":"r1","title":"剧","streamUrl":"\#(clip.absoluteString)","streamType":"progressive","durationSec":60,"episodes":\#(episodes),"currentEpisodeIndex":\#(index),"danmaku":{},"actions":{}}"#.utf8)
+        }
+        MockURLProtocol.route("/api/v1/modes/renren/detail", 200, Data(#"{"card":{"source":"renren","id":"r1","title":"剧"},"routes":[{"id":"r","name":"选集","episodes":\#(episodes)}]}"#.utf8))
+        MockURLProtocol.route("/api/v1/play", 200, session(at: 0))
+        let card = harness.repository.card(CoreMediaCard(source: .renren, id: "r1", title: "剧", aspect: "2:3", durationSec: 60))
+        let vc = LongPlayerViewController(card: card, episodeIndex: 0, multiLive: false, store: harness.store, router: harness.router)
+        let window = harness.show(vc)
+        defer { vc.engine.close() }
+        await waitFor("the first episode", in: window, timeout: 15) { vc.engine.state.phase == .playing }
+
+        MockURLProtocol.route("/api/v1/play", 200, session(at: 1))
+        let item = try XCTUnwrap(vc.engine.videoView.playerLayer.player?.currentItem)
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+        await waitFor("the second episode plays", in: window, timeout: 15) {
+            vc.engine.state.session?.sessionId == "s1" && vc.engine.state.phase == .playing
+        }
     }
 
     /// #1759: a B 站 video opens on its own 分P; 下一集 and 自动连播 go on into the 合集 beside them, before the list.

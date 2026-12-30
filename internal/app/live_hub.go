@@ -669,7 +669,7 @@ func (a *app) ensureLive() *liveApp {
 		cfg.DouyuCookiesUpdated = a.liveMergeDouyuCookies
 		cfg.DouyuCookiesUpdatedAt = l.douyuCookiesUpdatedAt
 		cfg.Bili = a.ensureBili().svc
-		cfg.Douyin = a.c
+		cfg.Douyin = a.defaultClient()
 		cfg.DouyinGuest = func() bool { return a.hub.Pause().For(hub.Live) }
 		cfg.DouyinChat = func(ctx context.Context, webRID, text string) (dy.LiveMessage, error) {
 			return ctx.Value(liveDouyinChat{}).(livehub.DouyinChatSender)(ctx, webRID, text)

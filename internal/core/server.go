@@ -123,6 +123,7 @@ func (c *Core) routes() http.Handler {
 	mode("POST /api/v1/tvbox/sources/import", c.tvImportSources)
 	mode("DELETE /api/v1/tvbox/sources/{id}", c.tvRemoveSource)
 	mode("POST /api/v1/tvbox/sources/{id}/activate", c.tvActivate)
+	mode("POST /api/v1/tvbox/depots/activate", c.tvActivateDepot)
 	mode("GET /api/v1/tvbox/disk/list", c.tvDiskList)
 	mode("GET /api/v1/tvbox/live/groups", c.tvLiveGroups)
 	mode("GET /api/v1/fanqie/chapter", c.fqChapter)
@@ -175,6 +176,10 @@ func (c *Core) routes() http.Handler {
 	mode("POST /api/v1/douyin/share", c.dyShareToFriend)
 	mux.HandleFunc("GET /api/v1/douyin/dms/video/{id}", c.dyDMVideo)
 	mux.HandleFunc("GET /api/v1/douyin/dms/picture/{id}", c.dyDMPicture)
+	mode("GET /api/v1/modes/{mode}/me", c.getMe)
+	mode("POST /api/v1/modes/{mode}/me", c.editMe)
+	mode("GET /api/v1/modes/{mode}/privacy", c.getPrivacy)
+	mode("POST /api/v1/modes/{mode}/privacy", c.setPrivacy)
 	mode("GET /api/v1/auth/status", c.authStatus)
 	mode("POST /api/v1/auth/{mode}/qr/start", c.qrStart)
 	mode("GET /api/v1/auth/{mode}/qr/poll", c.qrPoll)
@@ -1310,6 +1315,9 @@ func (c *Core) itemCard(it hub.Item) MediaCard {
 				card.Aspect = Aspect9x16
 			} else {
 				card.Aspect = Aspect2x3
+			}
+			if it.ContentKind == "short_drama" { // plays in the vertical player again (#1825)
+				card.Extra["contentKind"] = it.ContentKind
 			}
 			if e, ok := plugin.ParseEpisodeRef(it.EpisodeTitle); ok && e.Season != plugin.NoSeason {
 				card.Subtitle = "看到" + e.String()

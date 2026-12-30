@@ -1089,6 +1089,19 @@
       }
     ]
   },
+  "myProfile": {
+    "id": "MS4wself",
+    "name": "阿岚",
+    "handle": "alan",
+    "signature": "看海",
+    "avatar": "http://127.0.0.1:43210/api/v1/image?url=me",
+    "place": "浙江",
+    "followers": 12000,
+    "following": 36,
+    "likes": 98000,
+    "maxName": 20,
+    "maxSignature": 242
+  },
   "pairRequest": {
     "code": "123456",
     "host": "192.168.1.10",
@@ -1412,6 +1425,29 @@
       }
     ]
   },
+  "privacySettings": {
+    "settings": [
+      {
+        "key": "online_status",
+        "value": 4,
+        "options": [
+          1,
+          4
+        ]
+      },
+      {
+        "key": "view_history_permission",
+        "value": 1,
+        "options": [
+          1,
+          0
+        ]
+      }
+    ]
+  },
+  "profileEdited": {
+    "note": "审核通过后展示"
+  },
   "progressReport": {
     "sessionId": "sess-1",
     "source": "bili",
@@ -1633,6 +1669,7 @@
     "danmakuBehindHeader": true,
     "autoNextShuffle": true,
     "douyinPauseAtEnd": true,
+    "douyinCompactRail": true,
     "showAINotice": true,
     "backgroundPlayback": true,
     "incognito": true,
@@ -1730,6 +1767,14 @@
   },
   "tvboxSources": {
     "activeSubId": "sub-1",
+    "depots": [
+      {
+        "id": "https://example.com/a.json",
+        "name": "一号仓",
+        "url": "https://example.com/a.json",
+        "active": true
+      }
+    ],
     "disks": [
       {
         "id": "d1",

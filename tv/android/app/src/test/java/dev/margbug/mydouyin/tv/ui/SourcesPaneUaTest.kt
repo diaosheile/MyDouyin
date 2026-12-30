@@ -59,6 +59,8 @@ class SourcesPaneUaTest {
     private lateinit var server: MockWebServer
     private val postedSources = CopyOnWriteArrayList<AddSourceRequest>()
     private val savedSettings = CopyOnWriteArrayList<TvSettings>()
+    private val activatedDepots = CopyOnWriteArrayList<String>()
+    private var depots = "[]"
 
     @Before
     fun setUp() {
@@ -79,8 +81,12 @@ class SourcesPaneUaTest {
                         postedSources.add(req)
                         MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"id":"live-new","kind":"${req.kind}","name":"${req.name}"}""")
                     }
+                    path == "/api/v1/tvbox/depots/activate" -> {
+                        activatedDepots.add(request.body.readUtf8())
+                        MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"ok":true}""")
+                    }
                     path == "/api/v1/tvbox/sources" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
-                        """{"subscriptions":[],"disks":[],"lives":[{"id":"live-1","name":"客厅直播","url":"https://iptv.example/existing.m3u","userAgent":"ExistingUA/1.0"}],"activeSubId":"","tmdbKey":"","localType3":${if (savedSettings.lastOrNull()?.tvboxLocalT3 == true) "[\"DEX\"]" else "[]"},"skippedType3":["JVM"]}""",
+                        """{"subscriptions":[],"disks":[],"lives":[{"id":"live-1","name":"客厅直播","url":"https://iptv.example/existing.m3u","userAgent":"ExistingUA/1.0"}],"depots":$depots,"activeSubId":"","tmdbKey":"","localType3":${if (savedSettings.lastOrNull()?.tvboxLocalT3 == true) "[\"DEX\"]" else "[]"},"skippedType3":["JVM"]}""",
                     )
                     path == "/api/v1/tvbox/live/groups" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"groups":[]}""")
                     else -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("{}")
@@ -201,6 +207,20 @@ class SourcesPaneUaTest {
             retried == 1
         }
         assertTrue(savedSettings.single().tvboxLocalT3)
+    }
+
+    /** A 多仓 subscription's 仓 are listed, and one is switched to with a press (#1849). */
+    @Test
+    fun aDepotIsSwitchedToFromThePane() {
+        depots = """[{"id":"https://a.example/1","name":"甲仓","url":"https://a.example/1","active":true},{"id":"https://b.example/1","name":"乙仓","url":"https://b.example/1"}]"""
+        val vm = showSources()
+        composeRule.onNodeWithText("仓库线路 · 2").assertIsDisplayed()
+        composeRule.onNodeWithText("乙仓").performClick()
+        composeRule.waitUntil(60_000) {
+            ShadowLooper.idleMainLooper()
+            vm.toast?.message == "已切换片源"
+        }
+        assertEquals(listOf("""{"id":"https://b.example/1"}"""), activatedDepots)
     }
 
     @Test

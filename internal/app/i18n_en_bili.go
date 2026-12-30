@@ -131,6 +131,8 @@ var enTextBili = map[string]string{
 	"弹幕输入框":         "Danmaku input",
 	"发送弹幕":          "Send danmaku",
 	"标签 %s":         "Tag %s",
+	"展开分 P":         "Show parts",
+	"收起分 P":         "Hide parts",
 	"展开侧栏":          "Expand sidebar",
 	"正在解析 B 站播放流…":  "Parsing Bilibili stream…",
 	"上一集":           "Previous episode",

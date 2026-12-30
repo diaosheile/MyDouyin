@@ -262,6 +262,7 @@ class ContractJsonTest {
         val sources = fixture("tvboxSources", TvboxSources.serializer())
         assertEquals(listOf("本机站"), sources.localType3)
         assertTrue(CoreJson.decodeFromString(TvboxSources.serializer(), "{}").localType3.isEmpty())
+        assertEquals(listOf("一号仓" to true), sources.depots.map { it.name to it.active })
         assertEquals("sub-1", sources.activeSubId)
         assertEquals("sub-1", sources.subscriptions.single().id)
         assertEquals("admin" to "/影视", sources.disks.single().let { it.username to it.rootPath })
@@ -302,6 +303,15 @@ class ContractJsonTest {
         assertEquals(listOf("dev-a", "dev-b"), accounts.map { it.id })
         assertEquals("@alice", accounts.single { it.active }.handle)
         assertEquals("", accounts[1].avatar)
+
+        val me = fixture("myProfile", MyProfile.serializer())
+        assertEquals("alan" to 98000L, me.handle to me.likes)
+        assertEquals(20 to 242, me.maxName to me.maxSignature)
+        assertEquals("审核通过后展示", fixture("profileEdited", ProfileEdited.serializer()).note)
+        val privacy: List<PrivacySetting> = fixture("privacySettings", PrivacySettings.serializer()).settings
+        assertEquals(PrivacySetting("online_status", 4, listOf(1, 4)), privacy.first())
+        assertEquals("""{"name":"岚"}""", CoreJson.encodeToString(ProfileEdit.serializer(), ProfileEdit(name = "岚")))
+        assertEquals("""{"key":"comment","value":1}""", CoreJson.encodeToString(PrivacyChange.serializer(), PrivacyChange("comment", 1)))
 
         val chapter = fixture("readChapter", ReadChapter.serializer())
         assertEquals(listOf("落雪了。", "天黑了。"), chapter.paragraphs)
@@ -500,7 +510,7 @@ class ContractJsonTest {
         val core = fixtures["settings"]!!.jsonObject
         val s = CoreJson.decodeFromString(TvSettings.serializer(), core.toString())
         assertEquals(listOf("剧透"), s.danmakuBlock)
-        assertTrue(s.danmakuBehindHeader && s.showAINotice && s.autoNextShuffle && s.douyinPauseAtEnd)
+        assertTrue(s.danmakuBehindHeader && s.showAINotice && s.autoNextShuffle && s.douyinPauseAtEnd && s.douyinCompactRail)
         assertEquals(VideoScaleMode.FIT_CENTER, s.shortVideoScale)
         assertEquals(Mode.TVBOX, s.defaultMode)
         assertFalse(s.tvboxUseProxy)

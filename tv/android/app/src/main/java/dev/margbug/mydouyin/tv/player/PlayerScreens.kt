@@ -1850,7 +1850,7 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
                         feedStepButtons, bookmarked, session, pb.cues != null, cleanScreen, pb.speed, relatedCount, sleepState, canOpenCreator, canOpenDetail,
                         danmakuEnabled, liveSidebarToggleState, scale,
                     ) {
-                        shortDrawerButtons(session, pb.cues != null) + feedStepButtons + shortFeedButtons(
+                        shortDrawerButtons(session, pb.cues != null, pb.speed) + feedStepButtons + shortFeedButtons(
                             session = session,
                             clean = cleanScreen,
                             speed = pb.speed,
@@ -2836,6 +2836,8 @@ internal sealed interface DockAction {
     data object ToggleDanmaku : DockAction
     data object ToggleLiveDanmakuSidebar : DockAction
     data object PlaybackOptions : DockAction
+    /** The next of [PlaybackController.SPEEDS], the panel staying open: a drama's speed without the picker (#1852). */
+    data object NextSpeed : DockAction
     data object SleepTimer : DockAction
     data object ToggleClean : DockAction
     data object SwitchMode : DockAction
@@ -2863,12 +2865,13 @@ internal fun playbackOptionsText(s: PlaySession, speed: Float, videoScale: Video
 }
 
 /** What the side drawer holds, first in the panel since ←/→ seek (#1796): 菜单 then OK opens the comments or episodes. */
-internal fun shortDrawerButtons(s: PlaySession?, hasCues: Boolean): List<DockButton> = buildList {
+internal fun shortDrawerButtons(s: PlaySession?, hasCues: Boolean, speed: Float): List<DockButton> = buildList {
     if (s == null || s.isLive) return@buildList
     if (s.episodes.size > 1) {
         add(DockButton("选集", DockAction.OpenDrawer(ShortDrawerTab.EPISODES)))
         add(DockButton("上一集", DockAction.StepEpisode(-1), Glyph.Rewind))
         add(DockButton("下一集", DockAction.StepEpisode(+1), Glyph.FastForward))
+        add(DockButton("倍速", DockAction.NextSpeed, selected = speed != 1f, text = "倍速 ${speedText(speed)}"))
     }
     if (s.episodes.size <= 1 || ShortDrawerTab.COMMENTS in shortDrawerTabs(s, hasCues, hasRelated = false)) {
         val text = if (s.source == Mode.TIKTOK && hasCues) "双语文案" else commentTabLabel(s.actions.commentCount)
@@ -2989,6 +2992,7 @@ private fun AppViewModel.pressDock(
         Unit
     }
     DockAction.PlaybackOptions -> intent(UiIntent.OpenPlaybackOptions)
+    DockAction.NextSpeed -> PlaybackController.SPEEDS.let { playback.setPlaybackSpeed(it[(it.indexOf(playback.speed) + 1) % it.size]) }
     DockAction.SleepTimer -> openSleepTimerModal()
     DockAction.ToggleClean -> toggleClean()
     DockAction.SwitchMode -> openModePickerFromContextMenu()

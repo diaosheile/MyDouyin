@@ -721,6 +721,9 @@ func (a *app) browserTabPreview(t *browserTab) browserTabPreviewInfo {
 		muted:    t.muted,
 		sleeping: t.sleeping,
 	}
+	if acc, ok := a.tabAccount(t); ok {
+		info.platform += " · " + acc.Name
+	}
 	if t.kind == browserTabNew {
 		info.platform = ""
 		return info

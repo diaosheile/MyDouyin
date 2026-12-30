@@ -305,7 +305,7 @@ class CoreClient(
 
     // --- plugins ---
 
-    suspend fun pluginMarket(): List<PluginMarketItem> = get<PluginMarketResponse>(v1("plugins", "market")).plugins
+    suspend fun pluginMarket(): PluginMarketResponse = get(v1("plugins", "market"))
 
     /** Installs the market's plugin [id], or updates it when installed. */
     suspend fun installPlugin(id: String) { post<Map<String, String>, Unit>(v1("plugins", "market", id, "install"), emptyMap()) }
@@ -457,6 +457,7 @@ class CoreClient(
         send<Unit>("DELETE", v1("tvbox", "sources", id).addQueryParameter("kind", kind))
     }
     suspend fun activateSource(id: String) { post<Map<String, String>, Unit>(v1("tvbox", "sources", id, "activate"), emptyMap()) }
+    suspend fun activateDepot(id: String) { post<Map<String, String>, Unit>(v1("tvbox", "depots", "activate"), mapOf("id" to id)) }
     suspend fun diskList(sourceId: String, path: String): List<DiskEntry> =
         get<DiskListing>(v1("tvbox", "disk", "list").addQueryParameter("sourceId", sourceId).addQueryParameter("path", path)).entries
     suspend fun liveGroups(): List<LiveGroup> = get<LiveGroups>(v1("tvbox", "live", "groups")).groups
@@ -591,6 +592,14 @@ class CoreClient(
     suspend fun syncHongguo() { post<Map<String, String>, Unit>(v1("hongguo", "sync"), emptyMap()) }
     suspend fun checkHongguoUpdates(): HongguoUpdatesResult =
         post<Map<String, String>, HongguoUpdatesResult>(v1("hongguo", "check-updates"), emptyMap())
+
+    // --- the signed-in user's own page ---
+
+    suspend fun me(mode: Mode): MyProfile = get(v1("modes", mode.id, "me"))
+    suspend fun editMe(mode: Mode, edit: ProfileEdit): ProfileEdited = post(v1("modes", mode.id, "me"), edit)
+    suspend fun privacy(mode: Mode): List<PrivacySetting> = get<PrivacySettings>(v1("modes", mode.id, "privacy")).settings
+    suspend fun setPrivacy(mode: Mode, key: String, value: Int): PrivacyChange =
+        post(v1("modes", mode.id, "privacy"), PrivacyChange(key, value))
 
     // --- accounts ---
 

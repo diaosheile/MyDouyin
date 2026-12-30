@@ -50,6 +50,7 @@ import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.SourceEntry
 import dev.margbug.mydouyin.tv.core.TvboxSources
 import dev.margbug.mydouyin.tv.ui.AppViewModel
+import dev.margbug.mydouyin.tv.ui.DEPOT_KIND
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
@@ -75,11 +76,12 @@ internal enum class SourceFormKind(val label: String, val kind: String, val type
     val asksToken: Boolean get() = this == OPENLIST
 }
 
-/** One section of the source list: its wire kind (sub, disk, live) and the entries. */
+/** One section of the source list: its wire kind (sub, disk, live) or [DEPOT_KIND], and the entries. */
 internal data class SourceGroup(val title: String, val kind: String, val entries: List<SourceEntry>)
 
 internal fun sourceGroups(s: TvboxSources): List<SourceGroup> = listOf(
     SourceGroup("订阅源", "sub", s.subscriptions.map { it.copy(active = it.active || it.id == s.activeSubId) }),
+    SourceGroup("仓库线路", DEPOT_KIND, s.depots.takeIf { it.size > 1 }.orEmpty()),
     SourceGroup("网盘", "disk", s.disks),
     SourceGroup("直播源", "live", s.lives),
 ).filter { it.entries.isNotEmpty() }
@@ -115,7 +117,7 @@ internal fun LazyListScope.phoneSourceItems(
                                 entry = entry,
                                 kind = kind,
                                 onClick = { activateSource(vm, entry, kind, inBrowse) },
-                                onDelete = { onDelete(entry, kind) },
+                                onDelete = if (kind == DEPOT_KIND) null else ({ onDelete(entry, kind) }),
                             )
                             if (i < group.entries.lastIndex) PhoneHairlineDivider(Modifier.padding(start = 62.dp))
                         }
@@ -134,6 +136,7 @@ internal fun LazyListScope.phoneSourceItems(
 private fun activateSource(vm: AppViewModel, entry: SourceEntry, kind: String, inBrowse: Boolean) {
     when {
         kind == "sub" -> if (!entry.active) vm.activateSource(entry.id)
+        kind == DEPOT_KIND -> if (!entry.active) vm.activateDepot(entry.id)
         !inBrowse || vm.mode != Mode.TVBOX -> vm.showToast("「${entry.name.ifBlank { entry.url }}」在 MyTV 的${if (kind == "disk") "网盘" else "直播"}频道里浏览")
         kind == "disk" -> vm.channelOf(ChannelKind.DISK)?.let {
             vm.selectChannel(it)

@@ -846,10 +846,14 @@ func NewGuest(tr *http.Transport) *Client {
 func NewAt(configDir string, tr *http.Transport) (*Client, error) {
 	tr.MaxIdleConns = 32
 	tr.MaxIdleConnsPerHost = 16
+	return newAt(configDir, tr), nil
+}
+
+func newAt(configDir string, tr http.RoundTripper) *Client {
 	c := &Client{http: &http.Client{Timeout: 60 * time.Second, Transport: tr}, signer: sign.New(ua), configDir: configDir}
 	err := c.ReloadCookies()
 	if err == nil {
-		return c, nil
+		return c
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		log.Print("dy: startup cookies.json missing")
@@ -859,7 +863,7 @@ func NewAt(configDir string, tr *http.Transport) (*Client, error) {
 	if !c.loadCachedDevice() {
 		c.needAnon.Store(true)
 	}
-	return c, nil
+	return c
 }
 
 func defaultConfigDir() (string, error) {
