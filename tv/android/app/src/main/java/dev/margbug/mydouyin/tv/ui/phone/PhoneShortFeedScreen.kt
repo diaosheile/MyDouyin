@@ -1633,6 +1633,8 @@ private fun moreActions(
     onToggleClean = toggleClean,
     autoplayNext = vm.settings.autoplayNext.takeIf { session.source == Mode.HONGGUO && vm.swipeStepsEpisodes },
     onAutoplayNext = { enabled -> vm.updateSettings { it.copy(autoplayNext = enabled) } },
+    pauseAtEnd = vm.settings.douyinPauseAtEnd.takeIf { session.source == Mode.DOUYIN && !session.isLive },
+    onPauseAtEnd = { enabled -> vm.updateSettings { it.copy(douyinPauseAtEnd = enabled) } },
     progressHidden = vm.hongguoProgressHidden.takeIf { session.source == Mode.HONGGUO },
     onProgressHidden = vm::updateHongguoProgressHidden,
     captionHidden = !vm.phoneOverlay.appearance.captionShown,

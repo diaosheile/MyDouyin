@@ -595,6 +595,9 @@ internal class ShortMoreActions(
     val onToggleClean: () -> Unit,
     val autoplayNext: Boolean?,
     val onAutoplayNext: (Boolean) -> Unit,
+    /** 播完暂停 (#1820), null where the setting does not apply. */
+    val pauseAtEnd: Boolean?,
+    val onPauseAtEnd: (Boolean) -> Unit,
     /** 隐藏进度条 (#1500), null where the setting does not apply. */
     val progressHidden: Boolean?,
     val onProgressHidden: (Boolean) -> Unit,
@@ -681,6 +684,9 @@ internal fun PhoneShortMoreSheet(
             }
             actions.autoplayNext?.let { enabled ->
                 PhoneChip("自动连播下一集", enabled, { sheet.dismiss { actions.onAutoplayNext(!enabled) } })
+            }
+            actions.pauseAtEnd?.let { enabled ->
+                PhoneChip(stringResource(R.string.dy_pause_at_end), enabled, { sheet.dismiss { actions.onPauseAtEnd(!enabled) } })
             }
             actions.progressHidden?.let { hidden ->
                 PhoneChip("隐藏进度条", hidden, { sheet.dismiss { actions.onProgressHidden(!hidden) } })

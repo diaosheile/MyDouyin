@@ -1175,6 +1175,11 @@ class PlaybackController(
         if (playing) {
             pausedForSleep = false
             tvAudioFocus?.playPressed()
+            // Play on a video stopped at its end plays it again, to an end of its own (#1820).
+            if (player?.playbackState == Player.STATE_ENDED) {
+                endedFired = false
+                player?.seekTo(0)
+            }
         }
         player?.playWhenReady = playing
         if (!playing) {
@@ -1183,6 +1188,15 @@ class PlaybackController(
             if (!switching && !endedFired) reportProgress(flush = true)
         }
         syncAudioService()
+    }
+
+    /** Lets a looping video end once more, for [onEnded] to follow settings changed while it looped. */
+    fun stopLooping() {
+        val p = player ?: return
+        // A 图文 post's music repeats under its pictures, which end the post themselves.
+        if (p.repeatMode != Player.REPEAT_MODE_ONE || session?.photos?.isEmpty() != true) return
+        p.repeatMode = Player.REPEAT_MODE_OFF
+        endedFired = false
     }
 
     /** Pauses playback for the sleep timer and prevents lifecycle resume from restarting audio. */

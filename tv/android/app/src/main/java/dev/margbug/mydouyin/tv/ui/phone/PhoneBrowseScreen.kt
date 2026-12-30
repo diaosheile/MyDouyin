@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +70,7 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.Shelf
 import dev.margbug.mydouyin.tv.core.WebLoginSite
+import dev.margbug.mydouyin.tv.core.authorAvatarUrl
 import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isPhotoNote
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
@@ -89,6 +91,7 @@ import dev.margbug.mydouyin.tv.ui.DOUYIN_RECOMMEND_CHANNELS
 import dev.margbug.mydouyin.tv.ui.canShowDouyinDislike
 import dev.margbug.mydouyin.tv.ui.cardSupportsCreatorMenu
 import dev.margbug.mydouyin.tv.ui.cardSupportsDetailMenu
+import dev.margbug.mydouyin.tv.ui.designsystem.AvatarBadgeView
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneBottomSheet
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneHairlineDivider
@@ -522,6 +525,7 @@ private fun GridHeader(vm: AppViewModel, section: PhoneBrowseSection.Grid) {
 
 @Composable
 private fun ShelfRail(vm: AppViewModel, shelf: Shelf, open: (MediaCard) -> Unit, longPress: (MediaCard) -> Unit, loadMore: () -> Unit) {
+    if (shelf.items.all { it.isUserCard }) return AvatarRail(shelf, open)
     val railStyle = phoneCardStyleFor(vm.mode, hongguoList = false, sample = shelf.items.firstOrNull()).inRail()
     val rowState = rememberLazyListState()
     if (shelf.hasMore) LoadMoreNearEnd(rowState, shelf.id, shelf.cursor, loadMore)
@@ -536,6 +540,26 @@ private fun ShelfRail(vm: AppViewModel, shelf: Shelf, open: (MediaCard) -> Unit,
                     modifier = Modifier.width(railStyle.railWidth),
                     list = shelf.items,
                 )
+            }
+        }
+    }
+}
+
+/** A shelf of accounts, as B 站 动态's 最常访问 (#1827): their pictures in a row, each opening its page. */
+@Composable
+private fun AvatarRail(shelf: Shelf, open: (MediaCard) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PhoneSectionHeader(shelf.title)
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(shelf.items, key = { it.id }) { card ->
+                Column(
+                    Modifier.width(68.dp).clickable(role = Role.Button) { open(card) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AvatarBadgeView(card.title, url = card.authorAvatarUrl, size = 54.dp)
+                    PhoneText(card.title, style = PhoneTypography.meta, color = MyDouyinColors.current.textSecondary, maxLines = 1)
+                }
             }
         }
     }

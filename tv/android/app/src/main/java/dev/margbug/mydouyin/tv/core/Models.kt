@@ -1490,6 +1490,8 @@ data class TvSettings(
     @SerialName("autoNext") val autoplayNext: Boolean = true,
     /** 随机连播: [autoplayNext] picks the next B 站 or YouTube video of a list at random, not in order (#1742). */
     val autoNextShuffle: Boolean = false,
+    /** 播完暂停: a phone stops at the end of each 抖音 video, whatever [autoplayNext] is (#1820). */
+    val douyinPauseAtEnd: Boolean = false,
     @SerialName("danmaku") val danmakuEnabled: Boolean = true,
     val danmakuDensity: Float = 0.6f,
     @SerialName("danmakuSize") val danmakuFontScale: Float = 1.0f,
@@ -1791,6 +1793,7 @@ data class DiagnosticsSnapshot(
 // ------------------------------------------------------------------ comic (Plan C / Venera)
 
 /** Mode capability flags declared by comic & configurable plugins (`internal/plugin/types.go`). */
+const val CAP_READER = "reader"
 const val CAP_COMIC = "comic"
 const val CAP_COMIC_SOURCES = "comic_sources"
 const val CAP_SETTINGS = "settings"

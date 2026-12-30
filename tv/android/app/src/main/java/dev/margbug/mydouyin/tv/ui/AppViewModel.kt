@@ -28,6 +28,7 @@ import dev.margbug.mydouyin.tv.core.AddSourceRequest
 import dev.margbug.mydouyin.tv.core.AuthStatus
 import dev.margbug.mydouyin.tv.core.CAP_COMIC
 import dev.margbug.mydouyin.tv.core.CAP_COMIC_SOURCES
+import dev.margbug.mydouyin.tv.core.CAP_READER
 import dev.margbug.mydouyin.tv.core.CAP_SETTINGS
 import dev.margbug.mydouyin.tv.core.ChannelKind
 import dev.margbug.mydouyin.tv.core.ChannelTab
@@ -771,12 +772,13 @@ internal fun MediaCard.reservationOnly() = extra["reservationOnly"] == JsonPrimi
 internal enum class PhoneCardRoute { FOLDER, DYNAMIC_POST, CREATOR, LIVE_PLAYER, DETAIL, SHORT_FEED, READER, LONG_PLAYER }
 
 /**
- * Text-readable novel sources: the built-in novel modes plus book-reader plugins.
+ * Text-readable novel sources: the built-in novel modes plus plugins declaring `reader` (#1832).
  * Q&A / article feed plugins (`layout == "feed"`, e.g. MyZhihu) are NOT novel readers
  * and route through [isFeedLayoutMode] to the vertical Zhihu Q&A detail screen instead.
  */
-internal fun isReadableSource(source: Mode): Boolean =
-    source == Mode.FANQIE || source == Mode.WEREAD || source.id == "weread" || source.id == "mywxread"
+internal fun isReadableSource(source: Mode, info: ModeInfo? = null): Boolean =
+    source == Mode.FANQIE || source == Mode.WEREAD || source.id == "weread" || source.id == "mywxread" ||
+        info.declares(CAP_READER)
 
 /** Single-column Q&A / article feed plugins (`layout: "feed"`, e.g. MyZhihu). */
 internal fun isFeedLayoutMode(source: Mode, info: ModeInfo? = null): Boolean =
@@ -796,8 +798,8 @@ internal fun phoneCardRouteFor(card: MediaCard, modeInfo: ModeInfo? = null): Pho
     // A video note opens in the swipe player, as a 抖音 video does, not on a film's detail page (#1484).
     modeInfo?.isSocialLayout == true -> PhoneCardRoute.SHORT_FEED
     card.source == Mode.DOUYIN || card.source == Mode.TIKTOK || card.source == Mode.HONGGUO -> PhoneCardRoute.SHORT_FEED
-    isReadableSource(card.source) && card.isVideoContentKind() -> PhoneCardRoute.LONG_PLAYER
-    isReadableSource(card.source) -> PhoneCardRoute.READER
+    isReadableSource(card.source, modeInfo) && card.isVideoContentKind() -> PhoneCardRoute.LONG_PLAYER
+    isReadableSource(card.source, modeInfo) -> PhoneCardRoute.READER
     card.source == Mode.XIMALAYA || card.source == Mode.BILI || card.source == Mode.YOUTUBE ||
         card.source == Mode.RENREN || card.source == Mode.TVBOX || card.source == Mode.DONGPIAN -> PhoneCardRoute.LONG_PLAYER
     // Plugin modes keep the shared rules.
@@ -2192,8 +2194,7 @@ class AppViewModel internal constructor(
             return true
         }
         if (remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) showPlayerChrome()
-        // In the vertical stage 上下键行为 is for a drama's episodes: a feed of videos always steps on ↑/↓.
-        val upDown = if (remote is RemoteState.ShortFeed && (touchRouting || !swipeStepsEpisodes)) TvUpDownKeyBehavior.SWITCH_EPISODE else tvUpDownKeyBehavior
+        val upDown = if (remote is RemoteState.ShortFeed && touchRouting) TvUpDownKeyBehavior.SWITCH_EPISODE else tvUpDownKeyBehavior
         return apply(RemoteMachine.onKey(remote, input, upDown, tvSeekStepSec))
     }
 
@@ -2223,9 +2224,25 @@ class AppViewModel internal constructor(
         apply(RemoteMachine.onIntent(remote, intent))
     }
 
+    /** The card a player or page was opened over: Back gives it the focus again, whatever was focused on the way (#1836). */
+    private var browseFocusKey: String? = null
+
+    private tailrec fun coversBrowse(state: RemoteState): Boolean = when (state) {
+        is RemoteState.Modal -> coversBrowse(state.returnTo)
+        is RemoteState.Browse, is RemoteState.ModePicker -> false
+        else -> true
+    }
+
     private fun apply(t: Transition): Boolean {
         val prev = remote
         remote = t.state
+        if (!touchRouting) {
+            if (coversBrowse(t.state) && !coversBrowse(prev)) {
+                browseFocusKey = (focusedTarget as? FocusedTarget.Card)?.takeIf { it.fromPage == page }?.focusKey
+            } else if (t.state == RemoteState.BrowseContent && coversBrowse(prev)) {
+                browseFocusKey?.let { restoreFocusKey = it }
+            }
+        }
         if (prev is RemoteState.Modal && prev.kind == ModalKind.DYNAMIC_POST &&
             (t.state as? RemoteState.Modal)?.kind != ModalKind.DYNAMIC_POST
         ) {
@@ -2678,9 +2695,11 @@ class AppViewModel internal constructor(
                     } else {
                         it
                     }
-                    // The card a remote stood on goes with the old page, and the focus with it (#1795).
-                    if (!touchRouting && remote == RemoteState.BrowseContent && (focusedTarget as? FocusedTarget.Card)?.feedKey == key) {
-                        restoreFocusKey = FOCUS_FIRST
+                    // The card a remote stood on may go with the old page, and the focus with it (#1795).
+                    val stoodOn = (focusedTarget as? FocusedTarget.Card)?.takeIf { it.feedKey == key }
+                    if (!touchRouting && remote == RemoteState.BrowseContent && stoodOn != null) {
+                        val stays = page.items.any { it.source == stoodOn.card.source && it.id == stoodOn.card.id }
+                        restoreFocusKey = if (stays) stoodOn.focusKey else FOCUS_FIRST
                     }
                     now.ready(key, page)
                 },
@@ -3200,6 +3219,11 @@ class AppViewModel internal constructor(
     }
 
     internal fun isFeedLayoutMode(source: Mode = mode): Boolean = isFeedLayoutMode(source, modeInfo(source))
+
+    /** Whether [card] opens in the text reader. A feed-layout plugin's own article page is for touch; a TV reads there too (#1832). */
+    internal fun readsAsBook(card: MediaCard): Boolean =
+        isReadableSource(card.source, modeInfo(card.source)) && !card.isVideoContentKind() && !isComicMode(card.source) &&
+            !(touchRouting && isFeedLayoutMode(card.source))
 
     /** A video of 小红书, Instagram or 推特 on a phone (#1484): the swipe player is its page, so it has no detail page. */
     internal fun opensAsVideoNote(card: MediaCard): Boolean =
@@ -3815,8 +3839,8 @@ class AppViewModel internal constructor(
             card.isFolder -> openFolder(card)
             card.isUserCard -> openCreator(card)
             isComicMode(card.source) -> openComicReader(card)
+            readsAsBook(card) -> openReader(card)
             isFeedLayoutMode(card.source) && !card.isVideoContentKind() -> openDetail(card)
-            isReadableSource(card.source) && !card.isVideoContentKind() -> openReader(card)
             touchRouting && opensAsVideoNote(card) -> openCard(card, list, feedKey)
             openActionFor(card) == OpenAction.DETAIL -> {
                 playOrigin = card
@@ -4121,8 +4145,8 @@ class AppViewModel internal constructor(
                 routes = det.routes,
             )
         }
+        if (readsAsBook(card)) return openReader(card, if (resume) "" else ep?.id.orEmpty())
         if (isFeedLayoutMode(card.source) && !card.isVideoContentKind()) return
-        if (isReadableSource(card.source) && !card.isVideoContentKind()) return openReader(card, if (resume) "" else ep?.id.orEmpty())
         playOrigin = card
         val req = PlayRequest(card.source, card.id, routeId = route?.id.orEmpty(), episodeIndex = episodeIndex, episodeId = ep?.id.orEmpty(), extra = card.extra)
         val start = when {
@@ -4717,6 +4741,10 @@ class AppViewModel internal constructor(
         if (sleepTimer.onMediaEnded()) return
         val s = playback.session ?: return
         undecodableRun = 0
+        if (touchRouting && settings.douyinPauseAtEnd && s.source == Mode.DOUYIN && !s.isLive) {
+            playback.playWhenReady(false)
+            return
+        }
         val inShortFeed = inShortFeed
         // With 自动连播 off, a phone short loops, as the apps it comes from (iOS), and so does every page of the
         // embedded feed, the next drama a swipe away (iOS `playbackEnded`). With it on, the feed moves on (#1144).
@@ -4977,7 +5005,7 @@ class AppViewModel internal constructor(
     }
 
     /** ↑/↓ in the vertical stage: a drama opened alone steps episodes, a feed steps videos. */
-    private fun shortStep(delta: Int) {
+    internal fun shortStep(delta: Int) {
         undecodableRun = 0
         if (swipeStepsEpisodes) episodeStep(delta) else stepQueue(delta)
     }
@@ -6016,9 +6044,8 @@ class AppViewModel internal constructor(
     private fun refreshHongguoHistory() {
         refreshHistory()
         if (page != Page.FEED || mode != Mode.HONGGUO || channelId != "track") return
-        // A phone keeps the list up while it is read again (#1819); on a TV that would move the focus to its top.
-        if (touchRouting) return reloadFeed()
-        loadFeed(Mode.HONGGUO, "track", feeds[feedKey(Mode.HONGGUO, "track")]?.filter ?: emptyMap())
+        // The list stays up while it is read again (#1819): blanked, it lost a TV's focus to the rail (#1836).
+        reloadFeed()
     }
 
     /** 无痕模式 was switched: the core now leaves the watch history out of [HISTORY_FEEDS], or lists it again (#1151). */
@@ -6484,6 +6511,7 @@ class AppViewModel internal constructor(
     private fun applySavedSettings(prev: TvSettings, saved: TvSettings) {
         settings = saved
         if (prev.backgroundPlayback != saved.backgroundPlayback) playback.followBackgroundSetting()
+        if (prev.autoplayNext != saved.autoplayNext || prev.douyinPauseAtEnd != saved.douyinPauseAtEnd) playback.stopLooping()
         if (prev.skipAds != saved.skipAds || prev.douyinFilter != saved.douyinFilter) {
             if (touchRouting) refilterDouyinRecommend() else reloadDouyinRecommend()
         }
@@ -7239,6 +7267,10 @@ class AppViewModel internal constructor(
     private var readerUpdateCheckJob: Job? = null
     private var readerNext: ReadChapter? = null
 
+    /** The chapter of [bookId] last read on this device, "" for none: a plugin keeps its place to itself, so its detail names none. */
+    internal fun lastReadChapter(bookId: String): String =
+        readerPrefs.getString("$READER_PREF_ANCHOR_PREFIX$bookId", null).orEmpty().substringBefore('|')
+
     /** Opens [book] at [itemId], or where it was left when empty. */
     fun openReader(book: MediaCard, itemId: String = "") {
         if (unlockFirst(book.source) { openReader(book, itemId) }) return
@@ -7655,7 +7687,10 @@ class AppViewModel internal constructor(
             if (book == null || book.source == Mode.FANQIE) {
                 invalidateFanqieShelves()
             } else {
-                invalidateMode(book.source)
+                // The list on screen stays up while it is read again: blanked, it would lose a remote's focus.
+                val shown = channelId?.takeIf { book.source == mode && page == Page.FEED }?.let { feedKey(mode, it) }
+                feeds.keys.filter { it.startsWith("${book.source.id}/") && it != shown }.forEach(feeds::remove)
+                if (shown != null) reloadFeed()
             }
             refreshHistory()
             val d = detail
