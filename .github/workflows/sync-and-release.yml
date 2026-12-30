@@ -1,0 +1,157 @@
+name: Sync Upstream & Release Custom MyDouyin
+
+on:
+  schedule:
+    # 每天北京时间 12:00 自动检查上游更新并合并构建
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: "即使当前版本已发布也强制重新构建并覆盖发布 Release"
+        type: boolean
+        default: false
+      version_override:
+        description: "可选：自定义发布版本号（如 0.3.44-custom.1），留空则使用 mygo.json 中的版本"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-and-release
+  cancel-in-progress: false
+
+jobs:
+  sync-and-release:
+    name: Sync upstream, test & publish signed Windows release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch and merge upstream margbug01/MyDouyin
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git remote add upstream https://github.com/margbug01/MyDouyin.git || git remote set-url upstream https://github.com/margbug01/MyDouyin.git
+          git fetch upstream main --no-tags
+
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date with upstream/main ($(git rev-parse --short upstream/main))."
+            exit 0
+          fi
+
+          if git merge --no-edit upstream/main; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            echo "Cleanly merged upstream/main ($(git rev-parse --short upstream/main))."
+          else
+            CONFLICTS=$(git diff --name-only --diff-filter=U | sed 's/^/- `/' | sed 's/$/`/')
+            git merge --abort || true
+            UP_SHA=$(git rev-parse --short upstream/main)
+            BODY=$(printf "自动合并上游 \`margbug01/MyDouyin@%s\` 时发生代码冲突，本次已中止合并，不会发布异常版本。\n\n冲突文件：\n%s\n\n请解决冲突并推送到 \`main\` 后重新运行 **Sync Upstream & Release Custom MyDouyin** 工作流。" "$UP_SHA" "$CONFLICTS")
+            EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "自动同步上游存在代码冲突 in:title" --json number --jq '.[0].number // empty')
+            if [[ -n "$EXISTING" ]]; then
+              gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "自动同步上游存在代码冲突 ($UP_SHA)" --body "$BODY"
+            fi
+            exit 1
+          fi
+
+      - name: Verify fork updater config in mygo.json
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          cfg = json.load(open("mygo.json", encoding="utf-8"))
+          upd = cfg.get("updates") or {}
+          want_repo = os.environ["GITHUB_REPOSITORY"]
+          if upd.get("github") != want_repo:
+              sys.exit(f"mygo.json updates.github = {upd.get('github')!r}, want {want_repo!r}")
+          if not upd.get("publicKey"):
+              sys.exit("mygo.json updates.publicKey is empty")
+          print(f"Verified mygo.json: version={cfg.get('version')} github={upd.get('github')}")
+          PY
+
+      - name: Check whether a release should be built
+        id: release_check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_RELEASE: ${{ inputs.force_release == true }}
+          VERSION_OVERRIDE: ${{ inputs.version_override }}
+        run: |
+          VERSION=$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')
+          if [[ -n "$VERSION_OVERRIDE" ]]; then
+            VERSION="${VERSION_OVERRIDE#v}"
+          fi
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          PUBLISHED=""
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq 'if .isDraft then "" else "yes" end' 2>/dev/null | grep -q '^yes$'; then
+            PUBLISHED="yes"
+          fi
+
+          if [[ "$FORCE_RELEASE" == "true" || -z "$PUBLISHED" ]]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "Will build and publish ${TAG} (published=${PUBLISHED:-no}, force=${FORCE_RELEASE})."
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "Release ${TAG} is already published and force_release is false."
+          fi
+
+      - name: Set up Go
+        if: steps.sync.outputs.merged == 'true' || steps.release_check.outputs.should_release == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Ensure Pango and CJK font for headless UI tests
+        if: steps.sync.outputs.merged == 'true' || steps.release_check.outputs.should_release == 'true'
+        run: |
+          if ! ldconfig -p | grep -q 'libpangocairo-1\.0\.so\.0' || ! fc-list :lang=zh | grep -q .; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends libpangocairo-1.0-0 fonts-wqy-microhei
+          fi
+
+      - name: Run unit tests for custom features & i18n
+        if: steps.sync.outputs.merged == 'true' || steps.release_check.outputs.should_release == 'true'
+        run: |
+          go test -short ./internal/yt ./internal/bili
+          go test -v ./internal/app -run "TestSplitSideImmersive|TestBiliLiveImmersive|TestSplitWindow|TestSplitKeeps|TestSplitSideBar|TestSplitTakes|TestSplitTopBar|TestBiliWatchImmersive|TestYouTubeSearchSort|TestBiliSearchSort|TestBiliVideoChapters|TestBiliNoChapters|TestBiliChapters|TestYTVideoChapters|TestEnglishHasEveryString"
+
+      - name: Push merged main branch
+        if: steps.sync.outputs.merged == 'true'
+        run: git push origin HEAD:main
+
+      - name: Build, sign & upload Windows release via MyGo
+        if: steps.release_check.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$MYGO_UPDATER_PRIVATE_KEY" ]]; then
+            echo "::error::Missing MYGO_UPDATER_PRIVATE_KEY repository secret."
+            exit 1
+          fi
+          VERSION="${{ steps.release_check.outputs.version }}"
+          TAG="${{ steps.release_check.outputs.tag }}"
+          go tool mygo build -platform windows/amd64 -version "$VERSION" -skip-installer -upload -o build.noindex/release
+          if [[ -f build.noindex/release/windows-amd64/MyDouyin.exe ]]; then
+            gh release upload "$TAG" build.noindex/release/windows-amd64/MyDouyin.exe --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          echo "Published release ${TAG} for ${GITHUB_REPOSITORY}."

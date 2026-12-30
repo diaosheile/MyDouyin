@@ -4109,6 +4109,7 @@ func (a *app) escape() {
 	}
 	if !a.split.detached && a.split.zoomed {
 		a.split.zoomed = false
+		a.split.drawerInit = false
 		return
 	}
 	if a.picViewer.open {

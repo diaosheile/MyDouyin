@@ -45,6 +45,7 @@ const (
 	sideMenuSpeed
 	sideMenuQuality
 	sideMenuEpisodes
+	sideMenuChapters
 	sideMenuVolume
 	sideMenuMode // the mode beside, from the bar's name at its top left
 )
@@ -66,7 +67,9 @@ const (
 	sideBarSpeed = iota
 	sideBarQuality
 	sideBarEpisodes
+	sideBarChapters
 	sideBarDanmaku
+	sideBarDrawer
 	sideBarFit
 	sideBarNav // 上一集 and 下一集; 选集 reaches them too
 	sideBarItems
@@ -136,12 +139,21 @@ func (a *app) sideBarShows(w float32, sp sidePlay) []bool {
 	if sp.episodes != nil {
 		widths[sideBarEpisodes] = sideChipW("选集")
 	}
+	if sp.chapters != nil {
+		widths[sideBarChapters] = sideChipW("章节")
+	}
 	if sp.dmFly != nil {
 		widths[sideBarDanmaku] = sideChipW("弹")
+	}
+	if a.sideHasDrawer() {
+		widths[sideBarDrawer] = sideChipW(a.sideDrawerLabel())
 	}
 	widths[sideBarFit] = btn
 	if sp.step != nil && (sp.canPrev || sp.canNext) {
 		widths[sideBarNav] = 2 * btn
+	}
+	if a.split.detached && a.splitWinFullScreen() {
+		base += btn
 	}
 	return fitBar(w, base, widths)
 }
@@ -193,6 +205,9 @@ func (a *app) sideControls(c *ui.Context, sp sidePlay, w float32) {
 			if show[sideBarEpisodes] && sp.episodes != nil {
 				a.sideEpisodesMenu(c, sp, w)
 			}
+			if show[sideBarChapters] && sp.chapters != nil {
+				a.sideChaptersMenu(c, sp, w)
+			}
 			if show[sideBarQuality] && sp.qualities != nil && sp.quality != "" {
 				a.sideQualityMenu(c, sp, w)
 			}
@@ -206,6 +221,18 @@ func (a *app) sideControls(c *ui.Context, sp sidePlay, w float32) {
 				}
 			}
 			a.sideVolumeButton(c)
+			if show[sideBarDrawer] && a.sideHasDrawer() {
+				lbl := a.sideDrawerLabel()
+				tip := onOff(a.split.drawerOpen, "收起副栏侧栏", "展开副栏侧栏")
+				if sideChip(c, "split-side-drawer-chip", lbl, tip, a.split.drawerOpen, false).Tooltip(tl(tip)).Clicked() {
+					a.split.drawerOpen = !a.split.drawerOpen
+				}
+			}
+			if a.split.detached && a.splitWinFullScreen() {
+				if button("split-side-exit-fs", iconShrink, "退出全屏", pal.text).Clicked() {
+					a.setSplitWindowFullScreen(false)
+				}
+			}
 		})
 	})
 }

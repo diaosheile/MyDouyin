@@ -3514,6 +3514,10 @@ func watchedEpisodeDot(c *ui.Context) {
 }
 
 func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
+	a.hgEpisodeDrawerWithWidth(c, h, hp, hgDrawerWidth)
+}
+
+func (a *app) hgEpisodeDrawerWithWidth(c *ui.Context, h *hgApp, hp *hgPlayer, width float32) {
 	// 追剧 is the season the list shows, followed by its own id (#1078): a
 	// season previewed says and toggles its own, named (#1113).
 	favSeries, favSeason := hp.series, ""
@@ -3522,7 +3526,7 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 	}
 	fav := hgIsFavorited(h, favSeries.ID)
 
-	a.panelWidth(ui.Column(c.Key("hg-drawer")), hgDrawerWidth).Radius(12).Clip().Background(pal.raised).Border(1, pal.cardBorder).Children(func() {
+	a.panelWidth(ui.Column(c.Key("hg-drawer")), width).Radius(12).Clip().Background(pal.raised).Border(1, pal.cardBorder).Children(func() {
 		// Series header
 		ui.Column(c.Key("hg-drawer-head")).Padding(14, 14, 10, 16).Gap(8).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

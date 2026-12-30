@@ -87,6 +87,7 @@ type Video struct {
 	DurationSec    int
 	WatchedPercent int
 	ViewText       string
+	ViewCount      int64
 	PublishText    string
 	Description    string
 	IsLive         bool
@@ -158,6 +159,7 @@ func (f Format) Res() int {
 type Chapter struct {
 	Title    string
 	StartSec int
+	Thumb    string
 }
 
 // SubtitleTrack describes one caption language advertised by playerResponse.

@@ -330,6 +330,7 @@ type ytPlayer struct {
 	volumeOpen   bool
 	subtitleOpen bool
 	audioOpen    bool
+	chapterOpen  bool
 
 	audioTracks      []yt.AudioTrack
 	wantAudioTrackID string
@@ -1459,7 +1460,7 @@ func (a *app) ytToggleReplies(yp *ytPlayer, cm yt.Comment) {
 		yp.comments.threads[cm.ID] = th
 	}
 	th.open = !th.open
-	if th.open && !th.loaded {
+	if th.open && (!th.loaded || th.err != "") {
 		a.ytLoadReplies(yp, th)
 	}
 }
@@ -1678,7 +1679,7 @@ func (a *app) ytStage(c *ui.Context, y *ytApp, yp *ytPlayer) {
 		px, py, over := box.PointerPosition()
 		overBar := over && bounds.H > 0 && py >= bounds.H-72
 		pinned := yp.paused || yp.dragging || yp.errMsg != "" ||
-			yp.qualityOpen || yp.speedOpen || yp.volumeOpen || yp.subtitleOpen || yp.audioOpen || overBar
+			yp.qualityOpen || yp.speedOpen || yp.volumeOpen || yp.subtitleOpen || yp.audioOpen || yp.chapterOpen || overBar
 		wantControls, hideIn := yp.hud.want(now, px, py, over, pinned)
 		if hideIn > 0 {
 			c.After(hideIn)
@@ -1934,9 +1935,7 @@ func (a *app) ytControlsBar(c *ui.Context, yp *ytPlayer, at, dur time.Duration, 
 			}
 			ui.Text(c, fmt.Sprintf("%s / %s", formatClock(at), formatClock(dur))).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.9)).SingleLine()
 			if len(yp.detail.Chapters) > 0 {
-				if curCh := ytCurrentChapter(yp.detail.Chapters, int(at.Seconds())); curCh != "" {
-					ui.Text(c, tl("· "+curCh)).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.72)).SingleLine().MaxWidth(240)
-				}
+				a.ytChapterMenu(c, yp, at)
 			}
 			// 外部播放 shows only where the row has room for it beside all
 			// the rest: what this took in the last layout, more the button's
@@ -2039,16 +2038,80 @@ func ytHudPill(c *ui.Context, key, label string, active bool) ui.Element {
 	return btn
 }
 
-func ytCurrentChapter(chaps []yt.Chapter, sec int) string {
-	cur := ""
-	for _, ch := range chaps {
+func ytActiveChapterIndex(chaps []yt.Chapter, sec int) int {
+	cur := -1
+	for i, ch := range chaps {
 		if ch.StartSec <= sec {
-			cur = ch.Title
+			cur = i
 		} else {
 			break
 		}
 	}
 	return cur
+}
+
+func ytCurrentChapter(chaps []yt.Chapter, sec int) string {
+	if i := ytActiveChapterIndex(chaps, sec); i >= 0 {
+		return chaps[i].Title
+	}
+	return ""
+}
+
+// ytChapterMenu renders the clickable current-chapter indicator pill in YouTube's
+// player controls bar and its quick-jump chapters popover.
+func (a *app) ytChapterMenu(c *ui.Context, yp *ytPlayer, at time.Duration) {
+	chaps := yp.detail.Chapters
+	activeIdx := ytActiveChapterIndex(chaps, int(at.Seconds()))
+	btnText := "章节"
+	if activeIdx >= 0 && chaps[activeIdx].Title != "" {
+		btnText = "· " + chaps[activeIdx].Title
+	}
+	btn := ui.ButtonBase(c.Key("yt-chapter-btn")).Height(26).PaddingX(8).Radius(6).
+		AlignItems(ui.Center).FocusRing(false).Label(tl("视频章节")).Tooltip(tl("视频章节（点击切换）"))
+	switch {
+	case yp.chapterOpen:
+		btn.Background(ui.RGBA(255, 255, 255, 0.22))
+	case btn.Hovered():
+		btn.Background(ui.RGBA(255, 255, 255, 0.14))
+	}
+	btn.Children(func() {
+		ui.Text(c, tl(btnText)).FontSize(12).FontWeight(500).
+			TextColor(onOff(yp.chapterOpen, vid.accent, ui.RGBA(255, 255, 255, 0.9))).
+			SingleLine().MaxWidth(200)
+	})
+	if btn.Clicked() {
+		yp.chapterOpen = !yp.chapterOpen
+		if yp.chapterOpen {
+			yp.audioOpen, yp.qualityOpen, yp.speedOpen, yp.volumeOpen, yp.subtitleOpen = false, false, false, false, false
+		}
+	}
+	a.barMenu(c, "yt-chapter-menu", btn, &yp.chapterOpen, 280, func() {
+		ui.Text(c, tl(fmt.Sprintf("章节（%d）", len(chaps)))).FontSize(11.5).FontWeight(boldWeight(600)).
+			TextColor(vid.muted).Margin(4, 10, 4, 10)
+		ui.Scroll(c.Key("yt-chapter-pop-list")).MaxHeight(300).Shrink(0).Gap(1).Children(func() {
+			for i, ch := range chaps {
+				on := i == activeIdx
+				item := ui.ButtonBase(c.Key(fmt.Sprintf("yt-chap-pop:%d", i))).
+					Role(ui.RoleMenuItemRadio).Checked(on).Label(tl(ch.Title)).
+					Row().Height(32).PaddingX(10).Gap(8).Radius(7).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
+				if item.Hovered() || item.FocusVisible() {
+					item.Background(vid.press)
+				}
+				start := time.Duration(ch.StartSec) * time.Second
+				item.Children(func() {
+					ui.Text(c, tl(formatClock(start))).FontSize(11.5).FontWeight(boldWeight(600)).FontFeatures(digitFeatures(c)).
+						TextColor(onOff(on, vid.accent, vid.muted)).SingleLine().Shrink(0)
+					ui.Text(c, tl(ch.Title)).FontSize(12.5).FontWeight(onOff(on, boldWeight(700), 500)).
+						TextColor(onOff(on, vid.accent, vid.text)).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+				})
+				if item.Clicked() {
+					yp.chapterOpen = false
+					yp.jump(start)
+					a.ytCheckpoint()
+				}
+			}
+		})
+	})
 }
 
 // watchFootMaxHeight is how tall what reads under a player's stage, its
@@ -2341,22 +2404,39 @@ func (a *app) ytDrawerVideos(c *ui.Context, y *ytApp, yp *ytPlayer, width float3
 	}).Grow(1).Padding(4, 8, 12, 8)
 }
 
-// ytDrawerChapters are the chapters as B 站's 选集 without covers: the title,
-// and where it starts under it; the one playing tinted.
+// ytDrawerChapters renders video chapters with optional official thumbnails,
+// start/end timestamps, active tinting, and one-click seek.
 func (a *app) ytDrawerChapters(c *ui.Context, yp *ytPlayer, width float32) {
 	chaps := yp.detail.Chapters
 	curSec := int(yp.at().Seconds())
+	durSec := int(yp.duration().Seconds())
 	yp.chapList.KeepOffset = true
 	a.scrollables.addList(&yp.chapList)
 	ui.List(c.Key("yt-chap-list"), &yp.chapList, len(chaps), func(i int) {
 		ch := chaps[i]
 		nextStart := math.MaxInt
+		endSec := durSec
 		if i+1 < len(chaps) {
 			nextStart = chaps[i+1].StartSec
+			endSec = nextStart
 		}
 		active := curSec >= ch.StartSec && curSec < nextStart
-		if a.sideRow(c, fmt.Sprintf("ytch:%d", i), ch.Title, false, nil, "", 0, width, active, func() {
-			ui.Text(c, tl(formatClock(time.Duration(ch.StartSec)*time.Second))).FontSize(12).
+		var thumb *ui.Bitmap
+		hasCover := ch.Thumb != ""
+		if hasCover && a.yt != nil && a.yt.img != nil {
+			thumb = a.yt.img.getSized(ch.Thumb, thumbEdge)
+		}
+		startClock := formatClock(time.Duration(ch.StartSec) * time.Second)
+		timeRange := startClock
+		if endSec > ch.StartSec {
+			timeRange += " - " + formatClock(time.Duration(endSec)*time.Second)
+		}
+		badge := ""
+		if hasCover {
+			badge = startClock
+		}
+		if a.sideRow(c, fmt.Sprintf("ytch:%d", i), ch.Title, hasCover, thumb, badge, 0, width, active, func() {
+			ui.Text(c, tl(timeRange)).FontSize(11.5).FontFeatures(digitFeatures(c)).
 				TextColor(onOff(active, pal.accent, pal.faint)).SingleLine()
 		}).Clicked() {
 			yp.jump(time.Duration(ch.StartSec) * time.Second)
@@ -2391,9 +2471,16 @@ func (a *app) ytDrawerComments(c *ui.Context, y *ytApp, yp *ytPlayer) {
 					})
 				case cf.err != "":
 					ui.Text(c, tl(cf.err)).FontSize(12).TextColor(pal.faint).TextAlign(ui.Center)
-					if biliTextButton(c, "yt-cm-retry", "重试") {
-						a.ytLoadComments(yp, false)
-					}
+					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+						if biliTextButton(c, "yt-cm-retry", "重试") {
+							a.ytLoadComments(yp, false)
+						}
+						if strings.Contains(cf.err, "HTTP 403") {
+							if biliTextButton(c, "yt-cm-verify", "登录验证") {
+								a.ytOpenVerify(yp)
+							}
+						}
+					})
 				case cf.loading:
 					ui.Text(c, tl("正在加载评论…")).FontSize(12).TextColor(pal.faint)
 				case !cf.hasMore:
@@ -2502,6 +2589,11 @@ func (a *app) ytCommentReplies(c *ui.Context, y *ytApp, yp *ytPlayer, cm yt.Comm
 				ui.Text(c, tl(th.err)).FontSize(cmLink).TextColor(pal.accent).Shrink(1)
 				if th.cont != "" && biliTextButton(c, "ytretry:"+cm.ID, "重试") {
 					a.ytLoadReplies(yp, th)
+				}
+				if strings.Contains(th.err, "HTTP 403") {
+					if biliTextButton(c, "ytverify:"+cm.ID, "登录验证") {
+						a.ytOpenVerify(yp)
+					}
 				}
 			case th.hasMore && th.cont != "":
 				if biliTextButton(c, "ytmore:"+cm.ID, "加载更多回复") {

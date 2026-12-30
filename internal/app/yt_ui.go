@@ -888,16 +888,46 @@ func (a *app) ytMineView(c *ui.Context, y *ytApp) {
 	})
 }
 
+func (a *app) ytSearchSortBar(c *ui.Context, p *ytPage) {
+	ui.Row(c.Key("yt-search-sort")).Height(30).Padding(2, 3).Gap(2).Radius(15).AlignItems(ui.Center).
+		Background(pal.pillBg).Border(1, pal.pillBorder).Shrink(0).Children(func() {
+		opt := func(key, text, label, tip string, mode yt.SearchSort) {
+			active := p.searchSort == mode
+			btn := ui.ButtonBase(c.Key(key)).Height(24).PaddingX(11).Radius(12).
+				Center().FocusRing(false).Label(tl(label)).Tooltip(tl(tip))
+			switch {
+			case active:
+				btn.Background(pal.accent.Alpha(0.18)).Border(1, pal.accent.Alpha(0.45))
+			case btn.Hovered():
+				btn.Background(pal.pillHoverBg)
+			}
+			btn.Children(func() {
+				ui.Text(c, tl(text)).FontSize(12).FontWeight(onOff(active, boldWeight(600), 500)).
+					TextColor(onOff(active, pal.accent, onOff(btn.Hovered(), pal.text, pal.muted))).SingleLine()
+			})
+			if btn.Clicked() {
+				p.setSearchSort(mode)
+			}
+		}
+		opt("yt-sort:default", "综合", "综合排序", "按默认相关性排序", yt.SearchSortDefault)
+		opt("yt-sort:hot", "热度", "按热度排序", "按热度（播放量）排序，切换无需重新搜索", yt.SearchSortHot)
+		opt("yt-sort:time", "时间", "按时间排序", "按发布时间排序，切换无需重新搜索", yt.SearchSortTime)
+	})
+}
+
 func (a *app) ytSearchView(c *ui.Context, y *ytApp, p *ytPage) {
 	winW, _ := a.roomSize(c)
 	inset := pageMargin(winW - a.pageLeft())
 	ui.Row(c.Key("yt-search-head")).Height(44).Padding(0, inset+barGutter, 0, inset).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, tl(fmt.Sprintf("「%s」的搜索结果", p.query))).FontSize(15).FontWeight(boldWeight(600)).TextColor(pal.strong).Grow(1).SingleLine()
+		ui.Text(c, tl(fmt.Sprintf("「%s」的搜索结果", p.query))).FontSize(15).FontWeight(boldWeight(600)).TextColor(pal.strong).Grow(1).Shrink(1).MinWidth(0).SingleLine()
+		a.ytSearchSortBar(c, p)
 	})
 	if _, ok := y.svc.(ytSearchFilterer); ok {
 		a.ytSearchFilterBar(c, p, inset)
 	}
-	a.ytVideoGrid(c, y, "search:"+p.query, p.results, "没有找到相关 YouTube 视频", func() {
+	items := p.sortedSearchItems()
+	gridKey := fmt.Sprintf("search:%s:%d", p.query, p.searchSort)
+	a.ytVideoGridItems(c, y, gridKey, p.results, items, "没有找到相关 YouTube 视频", func() {
 		a.ytLoadSearch(p, false)
 	}, func() {
 		a.ytLoadSearch(p, true)
@@ -1021,13 +1051,20 @@ func (a *app) ytVideoGrid(c *ui.Context, y *ytApp, key string, l *ytVideoList, e
 	if l == nil {
 		return
 	}
+	a.ytVideoGridItems(c, y, key, l, l.items, emptyText, onMore, onRetry)
+}
+
+func (a *app) ytVideoGridItems(c *ui.Context, y *ytApp, key string, l *ytVideoList, items []yt.Video, emptyText string, onMore, onRetry func()) {
+	if l == nil {
+		return
+	}
 	w, _ := a.roomSize(c)
 	inset := pageMargin(w - a.pageLeft())
 	inner := max(480, w-a.pageLeft()-inset*2-barGutter)
 	cols := max(3, min(5, int((inner+20)/(260+20))))
 	nCardRows := 0
-	if len(l.items) > 0 {
-		nCardRows = (len(l.items) + cols - 1) / cols
+	if len(items) > 0 {
+		nCardRows = (len(items) + cols - 1) / cols
 	}
 	totalRows := nCardRows + 1
 	l.list.KeepOffset = true
@@ -1053,7 +1090,7 @@ func (a *app) ytVideoGrid(c *ui.Context, y *ytApp, key string, l *ytVideoList, e
 				switch {
 				case l.loading:
 					text = "载入中…"
-				case l.loaded && len(l.items) == 0:
+				case l.loaded && len(items) == 0:
 					text = emptyText
 				case l.loaded && !l.hasMore:
 					text = "没有更多了"
@@ -1068,8 +1105,8 @@ func (a *app) ytVideoGrid(c *ui.Context, y *ytApp, key string, l *ytVideoList, e
 		ui.Row(c).Padding(0, inset+barGutter, 22, inset).Gap(20).AlignItems(ui.Start).Children(func() {
 			for j := range cols {
 				idx := start + j
-				if idx < len(l.items) {
-					a.ytVideoCard(c.Key(fmt.Sprintf("%d:%s", idx, l.items[idx].CardKey())), y, l.items[idx]).Grow(1).Basis(0).MinWidth(0)
+				if idx < len(items) {
+					a.ytVideoCard(c.Key(fmt.Sprintf("%d:%s", idx, items[idx].CardKey())), y, items[idx]).Grow(1).Basis(0).MinWidth(0)
 				} else {
 					ui.Box(c).Grow(1).Basis(0).MinWidth(0)
 				}

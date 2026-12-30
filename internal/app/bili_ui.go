@@ -262,12 +262,15 @@ func (a *app) biliView(c *ui.Context) {
 			if b.player != nil {
 				b.player.immTopAt = time.Time{}
 			}
+			hideLiveDock := a.biliLivePlaying() && a.biliImmersiveWatch() && !a.commentsBelow
 			a.topRight(c)
 			ui.Column(c.Key("bili-shell")).Fill().Children(func() {
 				a.biliTopBar(c, b)
-				ui.Column(c.Key("bili-main-body")).Grow(1).MinHeight(0).PaddingStart(a.pageLeft()).Children(renderMainBody)
+				ui.Column(c.Key("bili-main-body")).Grow(1).MinHeight(0).PaddingStart(onOff(hideLiveDock, float32(0), a.pageLeft())).Children(renderMainBody)
 			})
-			a.biliDock(c, b, winH)
+			if !hideLiveDock {
+				a.biliDock(c, b, winH)
+			}
 			a.renderDockBackToTop(c)
 			if a.biliMultiWindow() && a.biliHasWindows() && !a.biliPlaying() && !a.biliLivePlaying() {
 				a.biliWindowManager(c, b.windows)
@@ -425,14 +428,19 @@ func (a *app) biliTopBar(c *ui.Context, b *biliApp) {
 				if iconButton(c.Key("bili-back"), iconBack, 18, pal.muted, "返回").Clicked() {
 					a.biliPop()
 				}
-				if top.kind == biliPagePlayer {
+				if top.kind == biliPagePlayer || top.kind == biliPageLive {
 					if !a.commentsBelow {
 						a.biliWatchLayoutToggle(c)
 					}
 					// The title stays up here in 沉浸, the side panel open on any tab (#295).
-					if a.biliImmersiveWatch() && !a.commentsBelow && b.player != nil {
-						ui.Text(c, tl(biliFirstNonEmpty(b.player.video.Title, b.player.video.BVID))).FontSize(14).FontWeight(boldWeight(600)).
-							TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).MaxWidth(260)
+					if a.biliImmersiveWatch() && !a.commentsBelow {
+						if top.kind == biliPagePlayer && b.player != nil {
+							ui.Text(c, tl(biliFirstNonEmpty(b.player.video.Title, b.player.video.BVID))).FontSize(14).FontWeight(boldWeight(600)).
+								TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).MaxWidth(260)
+						} else if top.kind == biliPageLive && b.live != nil {
+							ui.Text(c, tl(biliFirstNonEmpty(b.live.room.Title, b.live.room.UName))).FontSize(14).FontWeight(boldWeight(600)).
+								TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).MaxWidth(260)
+						}
 					}
 				} else { // non-player sub-pages show their title in the top bar
 					ui.Text(c, tl(top.title)).FontSize(15).FontWeight(boldWeight(600)).TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).MaxWidth(240)
@@ -1159,11 +1167,38 @@ func (a *app) biliHistoryView(c *ui.Context, b *biliApp) {
 	ui.Text(c, tl(msg)).FontSize(13).TextColor(pal.muted).Padding(20, inset)
 }
 
+func (a *app) biliSearchSortBar(c *ui.Context, p *biliPage) {
+	ui.Row(c.Key("bili-search-sort")).Height(28).Padding(2, 3).Gap(2).Radius(14).AlignItems(ui.Center).
+		Background(pal.pillBg).Border(1, pal.pillBorder).Shrink(0).Children(func() {
+		opt := func(key, text, label, tip string, mode biliSearchSort) {
+			active := p.searchSort == mode
+			btn := ui.ButtonBase(c.Key(key)).Height(22).PaddingX(10).Radius(11).
+				Center().FocusRing(false).Label(tl(label)).Tooltip(tl(tip))
+			switch {
+			case active:
+				btn.Background(pal.accent.Alpha(0.18)).Border(1, pal.accent.Alpha(0.45))
+			case btn.Hovered():
+				btn.Background(pal.pillHoverBg)
+			}
+			btn.Children(func() {
+				ui.Text(c, tl(text)).FontSize(12).FontWeight(onOff(active, boldWeight(600), 500)).
+					TextColor(onOff(active, pal.accent, onOff(btn.Hovered(), pal.text, pal.muted))).SingleLine()
+			})
+			if btn.Clicked() {
+				p.setSearchSort(mode)
+			}
+		}
+		opt("bili-sort:default", "综合", "综合排序", "按默认相关性排序", biliSearchSortDefault)
+		opt("bili-sort:hot", "热度", "按热度排序", "按热度（播放量）排序，切换无需重新搜索", biliSearchSortHot)
+		opt("bili-sort:time", "时间", "按时间排序", "按发布时间排序，切换无需重新搜索", biliSearchSortTime)
+	})
+}
+
 func (a *app) biliSearchView(c *ui.Context, b *biliApp, p *biliPage) {
 	winW, _ := a.roomSize(c)
 	inset := biliFeedMargin(winW - a.pageLeft())
 	ui.Column(c.Key("bili-search-head-wrap")).FillWidth().Children(func() {
-		ui.Row(c.Key("bili-search-head")).Height(44).Padding(0, inset+barGutter, 0, inset).Gap(22).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("bili-search-head")).Height(44).Padding(0, inset+barGutter, 0, inset).Gap(16).AlignItems(ui.Center).Children(func() {
 			tabs := []struct {
 				idx   int
 				key   string
@@ -1183,6 +1218,7 @@ func (a *app) biliSearchView(c *ui.Context, b *biliApp, p *biliPage) {
 			ui.Spacer(c)
 			ui.Text(c, tl(fmt.Sprintf("「%s」的搜索结果", p.query))).FontSize(12.5).TextColor(pal.faint).SingleLine()
 			if p.searchTab == biliSearchTabVideo {
+				a.biliSearchSortBar(c, p)
 				a.biliGridDensityBar(c, "search")
 			}
 		})
@@ -1245,7 +1281,9 @@ func (a *app) biliSearchView(c *ui.Context, b *biliApp, p *biliPage) {
 	case biliSearchTabUser:
 		a.biliSearchUsersList(c, b, p)
 	default:
-		a.biliVideoGrid(c, b, "search:"+p.query, p.results, "没有找到相关 B 站视频", func() {
+		items := p.sortedSearchItems()
+		gridKey := fmt.Sprintf("search:%s:%d", p.query, p.searchSort)
+		a.biliVideoGridItems(c, b, gridKey, p.results, items, "没有找到相关 B 站视频", func() {
 			a.biliLoadSearch(p, false)
 		}, func() {
 			a.biliLoadSearch(p, len(p.results.items) == 0)
@@ -1354,6 +1392,13 @@ func (a *app) biliVideoGrid(c *ui.Context, b *biliApp, key string, l *biliVideoL
 	if l == nil {
 		return
 	}
+	a.biliVideoGridItems(c, b, key, l, l.items, emptyText, onMore, onRetry)
+}
+
+func (a *app) biliVideoGridItems(c *ui.Context, b *biliApp, key string, l *biliVideoList, items []bili.Video, emptyText string, onMore, onRetry func()) {
+	if l == nil {
+		return
+	}
 	w, _ := a.roomSize(c)
 	avail := w - l.side - a.pageLeft()
 	inset := biliFeedMargin(avail)
@@ -1369,7 +1414,6 @@ func (a *app) biliVideoGrid(c *ui.Context, b *biliApp, key string, l *biliVideoL
 	if spec.framed {
 		spec.coverRadius = 6
 	}
-	items := l.items
 	n := l.find.count(len(items))
 	nCardRows := (n + cols - 1) / cols
 	totalRows := nCardRows + 1

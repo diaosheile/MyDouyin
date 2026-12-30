@@ -33,6 +33,7 @@ const (
 	biliDrawerTabDetail   = 4 // 详情, the immersive side panel's alone (#295)
 	biliDrawerTabPlaylist = 5 // 播放列表, Watch Later / Fav folder queue (#397)
 	biliDrawerTabSummary  = 6 // 总结, AI video summary + chapter/subtitle outline (#1297)
+	biliDrawerTabChapters = 7 // 章节, view_points or description timestamp chapters
 )
 
 // biliDASHAttemptTimeout gives low-bandwidth links enough headroom to fetch
@@ -393,6 +394,10 @@ type biliPlayer struct {
 	subLoading        bool
 	subGen            int
 	chapters          []bili.Chapter
+	descChapters      []bili.Chapter
+	descChaptersFor   string
+	descChaptersDur   time.Duration
+	chapList          ui.ListState
 
 	online biliOnline // 正在看 (#784)
 
@@ -1110,7 +1115,11 @@ func (a *app) biliPlayPartFor(bp *biliPlayer, idx int) {
 	bp.subCues = nil
 	bp.subGen++
 	bp.chapters = nil
+	bp.descChapters = nil
+	bp.descChaptersFor = ""
+	bp.descChaptersDur = 0
 	bp.chaptersOpen = false
+	bp.chapList = ui.ListState{}
 	bp.cmReplyRoot = 0
 	bp.cmReplyParent = 0
 	bp.cmReplyToName = ""
@@ -2419,6 +2428,10 @@ func biliCountWords(s string) string {
 // biliDanmakuSendBar renders bilibili.com's iconic player footer bar glued
 // directly below the 16:9 video player (loaded count, toggle, settings, input).
 func (a *app) biliDanmakuSendBar(c *ui.Context, bp *biliPlayer) {
+	a.biliDanmakuSendBarWithDrawer(c, bp, &bp.drawerOpen)
+}
+
+func (a *app) biliDanmakuSendBarWithDrawer(c *ui.Context, bp *biliPlayer, drawerOpen *bool) {
 	ui.Row(c.Key("bili-dm-footer")).Height(46).Padding(0, 12, 0, 14).Gap(10).AlignItems(ui.Center).
 		Radius(0, 0, 8, 8).Background(pal.raised).Border(1, pal.cardBorder).Children(func() {
 		dmStat := fmt.Sprintf("已装填 %d 条弹幕", len(bp.danmaku))
@@ -2472,8 +2485,12 @@ func (a *app) biliDanmakuSendBar(c *ui.Context, bp *biliPlayer) {
 			}
 		})
 
-		if !bp.drawerOpen && openSideButton(c, "bili-open-sidebar") {
-			a.biliOpenPanel(bp, true)
+		if drawerOpen != nil && !*drawerOpen && openSideButton(c, "bili-open-sidebar") {
+			if drawerOpen == &bp.drawerOpen {
+				a.biliOpenPanel(bp, true)
+			} else {
+				*drawerOpen = true
+			}
 		}
 	})
 }
@@ -2858,7 +2875,7 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 	inMain := bw == nil
 
 	hasPrev, hasNext, hasMulti := bp.episodeNav()
-	hasChapters := len(bp.chapters) > 0
+	hasChapters := len(bp.effectiveChapters()) > 0
 	winW, _ := a.biliRoomSize(c, bw)
 	// A short clock omits both hour fields. Tighten the gaps on narrow
 	// stages so listening fits alongside acceleration and external playback.
@@ -3199,8 +3216,9 @@ func (a *app) biliProgress(c *ui.Context, bp *biliPlayer, at, dur time.Duration)
 		}
 		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * f, H: h}, accent, h/2)
 		drawSponsorMarks(p, r, y, h, marks)
-		if dur > 0 && len(bp.chapters) > 0 {
-			for _, ch := range bp.chapters {
+		chaps := bp.effectiveChapters()
+		if dur > 0 && len(chaps) > 0 {
+			for _, ch := range chaps {
 				if ch.From <= 0 || ch.From >= dur {
 					continue
 				}
@@ -3215,10 +3233,11 @@ func (a *app) biliProgress(c *ui.Context, bp *biliPlayer, at, dur time.Duration)
 	})
 	if hot && dur > 0 && w > 0 {
 		a.biliEnsureFrames(bp)
+		chaps := bp.effectiveChapters()
 		bar.Children(func() {
 			hoverAt := time.Duration(float64(dur) * float64(pointer))
 			tipText := biliClock(hoverAt)
-			if ch, ok := bili.ActiveChapter(bp.chapters, hoverAt); ok && ch.Title != "" {
+			if ch, ok := bili.ActiveChapter(chaps, hoverAt); ok && ch.Title != "" {
 				tipText = tipText + " · " + ch.Title
 			}
 			if name := sponsorMarkAt(marks, pointer, w); name != "" {
@@ -3647,6 +3666,15 @@ func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float3
 			} else if bp.drawerTab == biliDrawerTabParts {
 				bp.drawerTab = biliDrawerTabComments
 			}
+			if chaps := bp.effectiveChapters(); len(chaps) > 0 {
+				chapLbl := "章节"
+				if !immersive {
+					chapLbl = fmt.Sprintf("章节 %d", len(chaps))
+				}
+				tabs = append(tabs, tabSpec{idx: biliDrawerTabChapters, key: "chapters", label: chapLbl})
+			} else if bp.drawerTab == biliDrawerTabChapters {
+				bp.drawerTab = biliDrawerTabComments
+			}
 			cmLabel := "评论"
 			if bp.comments != nil && bp.comments.total > 0 {
 				cmLabel = "评论 " + biliCount(bp.comments.total)
@@ -3734,6 +3762,8 @@ func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float3
 				a.biliPlaylistDrawerBody(c, b, bp)
 			case biliDrawerTabParts:
 				a.biliPartsDrawerBody(c, b, bp)
+			case biliDrawerTabChapters:
+				a.biliChaptersDrawerBody(c, b, bp, sideW)
 			case biliDrawerTabRelated:
 				a.biliRelatedDrawerBody(c, b, bp)
 			case biliDrawerTabDanmaku:

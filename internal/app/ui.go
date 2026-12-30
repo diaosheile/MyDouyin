@@ -571,7 +571,8 @@ func (a *app) view(c *ui.Context) {
 		rrInputFocused && c.Focused(a.rr.searchBox) || tvInputFocused && c.Focused(a.tv.searchBox) ||
 		a.mode == modeFanqie && fqInputFocused && c.Focused(a.fq.searchBox) || mlInputFocused && c.Focused(a.ml.searchBox) ||
 		xmInputFocused && c.Focused(a.xm.searchBox) || pluginInputFocused && c.Focused(a.activePlugin().searchBox)
-	composerFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || biliPlayerInputFocused || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox) || c.Focused(a.subPanel.box)
+	sideInputFocused := a.split.on && !a.split.detached && a.sideInputFocused(c)
+	composerFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || biliPlayerInputFocused || sideInputFocused || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox) || c.Focused(a.split.picker.searchBox) || c.Focused(a.subPanel.box)
 	// Any other field taking text keeps the keys too, as Hongguo's 弹幕 bar (#1222): no list of boxes stays whole.
 	otherInput := !pageSearch && (rrInputFocused || tvInputFocused || fqInputFocused || mlInputFocused || xmInputFocused || pluginInputFocused || c.FocusTakesText())
 	textFocused := composerFocused || pageSearch || otherInput
@@ -1051,6 +1052,9 @@ func (a *app) view(c *ui.Context) {
 	}
 	if a.mode.isPlugin() {
 		a.pluginDialogs(c)
+	}
+	if a.split.on && !a.split.detached && a.split.side != modeNone && a.split.side != a.mode {
+		a.sideDialogs(c)
 	}
 	a.hubOverlay(c) // 历史 / 全部来源搜索, over whichever mode shows
 	a.bookmarkPickerDialog(c, nil)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -79,7 +80,7 @@ func (c *Client) PlayerInfo(ctx context.Context, bvid string, cid int64) (Player
 	}
 	for _, vp := range payload.ViewPoints {
 		title := strings.TrimSpace(vp.Content)
-		if title == "" || vp.To < vp.From {
+		if title == "" || (vp.To > 0 && vp.To < vp.From) {
 			continue
 		}
 		info.Chapters = append(info.Chapters, Chapter{
@@ -202,10 +203,11 @@ func ActiveSubtitle(cues []SubtitleCue, at time.Duration) string {
 	return ""
 }
 
-// ActiveChapter returns the chapter covering playback position at, if any.
-func ActiveChapter(chapters []Chapter, at time.Duration) (Chapter, bool) {
+// ActiveChapterIndex returns the 0-based index of the chapter covering
+// playback position at, or -1 if none matches.
+func ActiveChapterIndex(chapters []Chapter, at time.Duration) int {
 	if len(chapters) == 0 || at < 0 {
-		return Chapter{}, false
+		return -1
 	}
 	idx := sort.Search(len(chapters), func(i int) bool {
 		return chapters[i].From > at
@@ -213,8 +215,79 @@ func ActiveChapter(chapters []Chapter, at time.Duration) (Chapter, bool) {
 	if idx > 0 {
 		ch := chapters[idx-1]
 		if at >= ch.From && (ch.To == 0 || at <= ch.To) {
-			return ch, true
+			return idx - 1
 		}
 	}
-	return Chapter{}, false
+	return -1
+}
+
+// ActiveChapter returns the chapter covering playback position at, if any.
+func ActiveChapter(chapters []Chapter, at time.Duration) (Chapter, bool) {
+	i := ActiveChapterIndex(chapters, at)
+	if i < 0 {
+		return Chapter{}, false
+	}
+	return chapters[i], true
+}
+
+var descChapterLineRe = regexp.MustCompile(`^\s*(?:[-•·*]\s*)?(?:\d+[.、)]\s*)?[\[\(【（]?(\d{1,2})[:：](\d{2})(?:[:：](\d{2}))?[\]\)】）]?\s*[-–—|·:：]?\s*(.+?)\s*$`)
+
+// ExtractDescChapters extracts timestamped chapters from a video description
+// when Bilibili's /x/player/wbi/v2 view_points list is empty. Requires at least
+// two strictly ascending timestamps so stray time mentions are ignored.
+func ExtractDescChapters(desc string, dur time.Duration) []Chapter {
+	if strings.TrimSpace(desc) == "" {
+		return nil
+	}
+	var out []Chapter
+	for _, rawLine := range strings.Split(desc, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		m := descChapterLineRe.FindStringSubmatch(line)
+		if len(m) != 5 {
+			continue
+		}
+		var sec int64
+		if m[3] != "" {
+			h, err1 := strconv.ParseInt(m[1], 10, 64)
+			mi, err2 := strconv.ParseInt(m[2], 10, 64)
+			s, err3 := strconv.ParseInt(m[3], 10, 64)
+			if err1 != nil || err2 != nil || err3 != nil || mi >= 60 || s >= 60 {
+				continue
+			}
+			sec = h*3600 + mi*60 + s
+		} else {
+			mi, err1 := strconv.ParseInt(m[1], 10, 64)
+			s, err2 := strconv.ParseInt(m[2], 10, 64)
+			if err1 != nil || err2 != nil || s >= 60 {
+				continue
+			}
+			sec = mi*60 + s
+		}
+		from := time.Duration(sec) * time.Second
+		if dur > 0 && from >= dur {
+			continue
+		}
+		title := strings.TrimSpace(strings.TrimLeft(m[4], "-–—|·:： "))
+		if title == "" {
+			continue
+		}
+		if len(out) > 0 && from <= out[len(out)-1].From {
+			continue
+		}
+		out = append(out, Chapter{From: from, Title: title})
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	for i := range out {
+		if i+1 < len(out) {
+			out[i].To = out[i+1].From
+		} else if dur > out[i].From {
+			out[i].To = dur
+		}
+	}
+	return out
 }

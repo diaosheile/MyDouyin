@@ -8,7 +8,7 @@ import (
 )
 
 func (a *app) biliToggleChaptersMenu(bp *biliPlayer) {
-	if bp == nil || len(bp.chapters) == 0 {
+	if bp == nil || len(bp.effectiveChapters()) == 0 {
 		return
 	}
 	bp.chaptersOpen = !bp.chaptersOpen
@@ -28,15 +28,16 @@ func (a *app) biliCloseChapters() {
 // biliChaptersMenu draws the unified chapter split pill and scrollable chapter
 // list popover for Bilibili videos that carry view_point chapters (#513).
 func (a *app) biliChaptersMenu(c *ui.Context, bp *biliPlayer, at time.Duration, w float32) {
-	if bp == nil || len(bp.chapters) == 0 {
+	chaps := bp.effectiveChapters()
+	if bp == nil || len(chaps) == 0 {
 		return
 	}
 	pos := at
 	if !bp.dragging {
 		pos = bp.currentPos()
 	}
-	items := make([]chapterItem, len(bp.chapters))
-	for i, ch := range bp.chapters {
+	items := make([]chapterItem, len(chaps))
+	for i, ch := range chaps {
 		items[i] = chapterItem{at: ch.From, title: ch.Title}
 	}
 	a.drawChaptersControl(c, chapterMenuConfig{

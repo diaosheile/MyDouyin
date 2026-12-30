@@ -45,6 +45,15 @@ var splitWindowEnText = map[string]string{
 	"%s 仅支持在主窗口使用":                   "%s can only be used in the main window",
 	"%s 只能放主窗口：选好内容后点「弹出副窗」即可放回副屏窗口": "%s stays in the main window: pick content here, then click Pop Out Window to send it back",
 	"%s 需要指定模式或插件名称":                 "%s requires a mode or plugin name",
+
+	"展开副栏侧栏":          "Show Side Panel",
+	"收起副栏侧栏":          "Hide Side Panel",
+	"展开副栏侧栏 (C)":      "Show Side Panel (C)",
+	"收起副栏侧栏 (C)":      "Hide Side Panel (C)",
+	"副栏侧栏宽度分隔条":       "Split side panel resizer",
+	"侧栏":              "Panel",
+	"互动":              "Chat",
+	"登录 B 站账号后可直接发送弹幕": "Sign in to Bilibili to send danmaku directly",
 }
 
 func init() {

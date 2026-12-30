@@ -229,7 +229,13 @@ func (c *Client) webContext() map[string]any {
 }
 
 func (c *Client) postInnerTube(ctx context.Context, path string, body map[string]any) (map[string]any, error) {
-	return c.postWebAs(ctx, path, body, "")
+	out, err := c.postWebAs(ctx, path, body, "")
+	if err != nil && strings.Contains(err.Error(), "HTTP 403") {
+		if cookie := strings.TrimSpace(c.webCookie()); cookie != "" {
+			return c.postWebAs(ctx, path, body, cookie)
+		}
+	}
+	return out, err
 }
 
 // postWebAs is postInnerTube signed in with a web sign-in's cookies, or as
@@ -255,6 +261,7 @@ func (c *Client) postWebAs(ctx context.Context, path string, body map[string]any
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", DefaultUA)
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")
 	req.Header.Set("Origin", defaultBaseURL)
 	req.Header.Set("Referer", defaultBaseURL+"/")
 	req.Header.Set("X-YouTube-Client-Name", "1")
@@ -263,8 +270,11 @@ func (c *Client) postWebAs(ctx context.Context, path string, body map[string]any
 	c.mu.RUnlock()
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)
-		req.Header.Set("Authorization", webAuthorization(cookie, c.now()))
+		if auth := webAuthorization(cookie, c.now()); auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
 		req.Header.Set("X-Origin", defaultBaseURL)
+		req.Header.Set("X-Goog-AuthUser", "0")
 	} else {
 		req.Header.Set("Cookie", consentCookie)
 		c.applyVisitorHeader(req)
@@ -909,17 +919,18 @@ func wantsSignIn(player map[string]any) bool {
 // with the web sign-in cookie gives when YouTube wants one and there is one.
 func (c *Client) loadWatchPage(ctx context.Context, path string, cookie func() string) (wp watchPage, signedIn bool, err error) {
 	wp, err = c.readWatchPage(ctx, path, "")
-	if err != nil || !wantsSignIn(wp.player) {
+	needCookie := err != nil || wantsSignIn(wp.player)
+	if !needCookie {
 		return wp, false, err
 	}
-	signIn := cookie()
+	signIn := strings.TrimSpace(cookie())
 	if signIn == "" {
-		return wp, false, nil
+		return wp, false, err
 	}
-	if signed, err := c.readWatchPage(ctx, path, signIn); err == nil {
+	if signed, sErr := c.readWatchPage(ctx, path, signIn); sErr == nil {
 		return signed, true, nil
 	}
-	return wp, false, nil
+	return wp, false, err
 }
 
 func (c *Client) readWatchPage(ctx context.Context, path, cookie string) (watchPage, error) {

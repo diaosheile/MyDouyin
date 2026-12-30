@@ -125,6 +125,44 @@ type ytPage struct {
 	results *ytVideoList
 	video   yt.Video
 	channel *ytChannelState
+
+	searchSort  yt.SearchSort
+	sortedCache []yt.Video
+	sortedMode  yt.SearchSort
+	sortedLen   int
+	sortedGen   int
+}
+
+// setSearchSort switches YouTube search result ordering locally without
+// issuing a new search request, and scrolls the grid back to the top.
+func (p *ytPage) setSearchSort(mode yt.SearchSort) {
+	if p == nil || p.searchSort == mode {
+		return
+	}
+	p.searchSort = mode
+	if p.results != nil {
+		p.results.list = ui.ListState{}
+	}
+}
+
+// sortedSearchItems returns p.results.items ordered by p.searchSort, caching
+// the sorted slice until new items arrive or the sort mode changes.
+func (p *ytPage) sortedSearchItems() []yt.Video {
+	if p == nil || p.results == nil {
+		return nil
+	}
+	raw := p.results.items
+	if p.searchSort == yt.SearchSortDefault || len(raw) <= 1 {
+		return raw
+	}
+	if p.sortedMode == p.searchSort && p.sortedLen == len(raw) && p.sortedGen == p.results.gen && len(p.sortedCache) == len(raw) {
+		return p.sortedCache
+	}
+	p.sortedCache = yt.SortVideos(raw, p.searchSort, time.Now())
+	p.sortedMode = p.searchSort
+	p.sortedLen = len(raw)
+	p.sortedGen = p.results.gen
+	return p.sortedCache
 }
 
 type ytApp struct {

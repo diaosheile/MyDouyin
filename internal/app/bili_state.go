@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 
 	"douyin/internal/bili"
 	"douyin/internal/hub"
+	"douyin/internal/yt"
 )
 
 // biliRootKind selects which top-level MyBili tab is active in the dock.
@@ -192,6 +194,15 @@ func (l *biliUserList) appendUnique(items []bili.SearchUser) {
 	}
 }
 
+// biliSearchSort controls client-side instant sorting of Bilibili video search results.
+type biliSearchSort uint8
+
+const (
+	biliSearchSortDefault biliSearchSort = iota // 综合（保持原始搜索顺序）
+	biliSearchSortHot                           // 热度（按播放量从高到低）
+	biliSearchSortTime                          // 时间（按发布时间从新到旧）
+)
+
 // biliPage is one pushed sub-page in MyBili (search, video/PGC player, UP space, live room).
 type biliPage struct {
 	kind         biliPageKind
@@ -199,6 +210,11 @@ type biliPage struct {
 	query        string
 	searchTab    int
 	searchFilter bili.SearchFilter
+	searchSort   biliSearchSort
+	sortedCache  []bili.Video
+	sortedMode   biliSearchSort
+	sortedLen    int
+	sortedGen    int
 	results      *biliVideoList
 	pgcResults   *biliPGCList
 	liveResults  *biliLiveList
@@ -207,6 +223,83 @@ type biliPage struct {
 	space        *biliSpaceState
 	post         *biliPostState
 	live         bili.LiveRoom
+}
+
+// setSearchSort switches Bilibili video search result ordering locally without
+// issuing a new search request, and scrolls the grid back to the top.
+func (p *biliPage) setSearchSort(mode biliSearchSort) {
+	if p == nil || p.searchSort == mode {
+		return
+	}
+	p.searchSort = mode
+	if p.results != nil {
+		p.results.list = ui.ListState{}
+	}
+}
+
+// sortedSearchItems returns p.results.items ordered by p.searchSort, caching
+// the sorted slice until new items arrive or the sort mode changes.
+func (p *biliPage) sortedSearchItems() []bili.Video {
+	if p == nil || p.results == nil {
+		return nil
+	}
+	raw := p.results.items
+	if p.searchSort == biliSearchSortDefault || len(raw) <= 1 {
+		return raw
+	}
+	if p.sortedMode == p.searchSort && p.sortedLen == len(raw) && p.sortedGen == p.results.gen && len(p.sortedCache) == len(raw) {
+		return p.sortedCache
+	}
+	p.sortedCache = sortBiliVideos(raw, p.searchSort, time.Now())
+	p.sortedMode = p.searchSort
+	p.sortedLen = len(raw)
+	p.sortedGen = p.results.gen
+	return p.sortedCache
+}
+
+func sortBiliVideos(items []bili.Video, mode biliSearchSort, now time.Time) []bili.Video {
+	if mode == biliSearchSortDefault || len(items) <= 1 {
+		return items
+	}
+	type keyed struct {
+		v      bili.Video
+		pub    time.Time
+		hasPub bool
+	}
+	arr := make([]keyed, len(items))
+	for i, v := range items {
+		k := keyed{v: v}
+		if !v.PubDate.IsZero() {
+			k.pub, k.hasPub = v.PubDate, true
+		} else if age, ok := yt.ParsePublishAge(v.PubText, false, now); ok {
+			k.pub, k.hasPub = now.Add(-age), true
+		}
+		arr[i] = k
+	}
+	switch mode {
+	case biliSearchSortHot:
+		sort.SliceStable(arr, func(i, j int) bool {
+			if arr[i].v.Stat.View != arr[j].v.Stat.View {
+				return arr[i].v.Stat.View > arr[j].v.Stat.View
+			}
+			return arr[i].v.Stat.Like > arr[j].v.Stat.Like
+		})
+	case biliSearchSortTime:
+		sort.SliceStable(arr, func(i, j int) bool {
+			if arr[i].hasPub != arr[j].hasPub {
+				return arr[i].hasPub
+			}
+			if !arr[i].hasPub {
+				return false
+			}
+			return arr[i].pub.After(arr[j].pub)
+		})
+	}
+	out := make([]bili.Video, len(arr))
+	for i := range arr {
+		out[i] = arr[i].v
+	}
+	return out
 }
 
 // Keep the cursor and unfiltered cards in Mine. The search grid only needs

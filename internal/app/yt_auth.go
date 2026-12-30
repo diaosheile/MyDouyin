@@ -189,7 +189,7 @@ func (a *app) ytWebSignIn() string {
 	}
 	cs, err := overseasCookies(s, "youtube.com")
 	if err != nil || !slices.ContainsFunc(cs, func(k mygo.Cookie) bool {
-		return k.Name == "SAPISID" || k.Name == "__Secure-3PSID"
+		return k.Name == "SAPISID" || k.Name == "__Secure-3PSID" || k.Name == "__Secure-3PAPISID" || k.Name == "__Secure-1PAPISID"
 	}) {
 		return ""
 	}

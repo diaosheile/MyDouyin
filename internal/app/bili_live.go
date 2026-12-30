@@ -901,6 +901,15 @@ func (a *app) biliLivePlayerView(c *ui.Context, b *biliApp, p *biliPage) {
 		})
 		return
 	}
+	if !below && a.biliImmersiveWatch() {
+		ui.Row(c.Key("bili-live-imm-row")).Grow(1).MinHeight(0).Padding(4, 14, 12, 14).Gap(14).AlignItems(ui.Stretch).Children(func() {
+			a.biliLiveStage(c, b, lp, false)
+			if lp.drawerOpen {
+				a.biliLiveDrawer(c, b, lp, true)
+			}
+		})
+		return
+	}
 
 	inset := pageMargin(winW - a.pageLeft())
 	// Main Column: Anchor Header Card directly above 16:9 Live Video Stage
@@ -1166,8 +1175,9 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 			fit := a.fitFor(c, lp.pl.vp, bounds.W, biliLiveBarBase, a.drawerPanel(&lp.drawerOpen, 332))
 			// 收起栏 / 展开栏 only in 网页全屏 and 全屏, as the video's (#296): elsewhere the
 			// chat's × closes it and 展开互动 over the video opens it again.
+			showDrawerBtn := a.theater || a.biliImmersiveWatch()
 			show := fitBar(bounds.W-fit.width(), biliLiveBarBase, []float32{
-				biliLiveBarDrawer: onOff(a.theater, float32(63), 0), biliLiveBarSplit: 38, biliLiveBarPip: onOff(lp.audioOnly, float32(0), 38), biliLiveBarExt: 38, biliLiveBarDanmaku: 38, biliLiveBarQuality: onOff(lp.audioOnly, float32(0), 82), biliLiveBarSubtitle: 49, biliLiveBarReload: 37, biliLiveBarDanmakuSet: 36, biliLiveBarClear: 75, biliLiveBarRotate: onOff(a.canShowRotateButton(), float32(rotationButtonSize+6), 0),
+				biliLiveBarDrawer: onOff(showDrawerBtn, float32(63), 0), biliLiveBarSplit: 38, biliLiveBarPip: onOff(lp.audioOnly, float32(0), 38), biliLiveBarExt: 38, biliLiveBarDanmaku: 38, biliLiveBarQuality: onOff(lp.audioOnly, float32(0), 82), biliLiveBarSubtitle: 49, biliLiveBarReload: 37, biliLiveBarDanmakuSet: 36, biliLiveBarClear: 75, biliLiveBarRotate: onOff(a.canShowRotateButton(), float32(rotationButtonSize+6), 0),
 			})
 			bar.Children(func() {
 				if iconButton(c.Key("blive-toggle"), onOff(lp.paused, iconPlay, iconPause), 16, white, onOff(lp.paused, "继续", "暂停")).Clicked() {
@@ -1234,7 +1244,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 				if iconButton(c.Key("blive-full"), onOff(full, iconShrink, iconExpand), 16, white, "全屏").Clicked() {
 					a.toggleFullScreen()
 				}
-				if a.theater && show[biliLiveBarDrawer] && chip(c.Key("blive-drawer-toggle"), onOff(lp.drawerOpen, "收起栏", "展开栏"), lp.drawerOpen).Label(tl("切换侧栏")).Clicked() {
+				if showDrawerBtn && show[biliLiveBarDrawer] && chip(c.Key("blive-drawer-toggle"), onOff(lp.drawerOpen, "收起栏", "展开栏"), lp.drawerOpen).Label(tl("切换侧栏")).Clicked() {
 					lp.drawerOpen = !lp.drawerOpen
 				}
 			})
@@ -1332,10 +1342,14 @@ func (a *app) biliLiveVolumeButton(c *ui.Context, lp *biliLivePlayer) {
 }
 
 func (a *app) biliLiveDrawer(c *ui.Context, b *biliApp, lp *biliLivePlayer, showAnchor bool) {
+	a.biliLiveDrawerWidth(c, b, lp, showAnchor, 332)
+}
+
+func (a *app) biliLiveDrawerWidth(c *ui.Context, b *biliApp, lp *biliLivePlayer, showAnchor bool, width float32) {
 	var customHeader func()
 	if showAnchor {
 		customHeader = func() {
-			ui.Row(c.Key("bili-live-head")).Padding(12, 14).Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("bili-live-head")).Padding(12, 12, 12, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 				upBtn := ui.ButtonBase(c.Key("blive-open-space")).Row().Grow(1).Shrink(1).MinWidth(0).Gap(10).
 					AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(tl(biliFirstNonEmpty(lp.room.UName, "主播")))
 				upBtn.Children(func() {
@@ -1353,13 +1367,16 @@ func (a *app) biliLiveDrawer(c *ui.Context, b *biliApp, lp *biliLivePlayer, show
 					a.biliOpenSpace(lp.room.UID, lp.room.UName, lp.room.Face)
 				}
 				a.biliLiveFollowButton(c, b, lp)
+				if iconButton(c.Key("blive-drawer-close"), iconClose, 14, pal.muted, "收起互动栏").Clicked() {
+					lp.drawerOpen = false
+				}
 			})
 		}
 	}
 	a.scrollables.addList(&lp.chatList)
 	a.liveChatDrawer(c, liveChatDrawerSpec{
 		Key:       "bili-live-drawer",
-		Width:     332,
+		Width:     width,
 		Header:    customHeader,
 		Connected: lp.wsOnline,
 		OnClose:   func() { lp.drawerOpen = false },

@@ -172,6 +172,7 @@ func (a *app) detachSplitWindow() {
 	a.splitVideo.player = nil
 	a.split.detached = true
 	a.split.zoomed = false
+	a.split.drawerInit = false
 	a.split.menu = sideMenuNone
 	a.split.badgeMenu = false
 	a.redrawerMode(a.mode)
@@ -189,6 +190,7 @@ func (a *app) dockSplitWindow() {
 	a.splitVideo.player = nil
 	a.split.detached = false
 	a.split.zoomed = false
+	a.split.drawerInit = false
 	a.split.menu = sideMenuNone
 	a.split.badgeMenu = false
 	a.closeSplitWindow()
@@ -269,6 +271,7 @@ func (a *app) openSplitWindow(m appMode) {
 		a.split.on = true
 		a.split.detached = true
 		a.split.zoomed = false
+		a.split.drawerInit = false
 		back := a.fallbackMainMode(m)
 		a.moveMainToSide(back)
 		a.split.sideMuted, a.split.sideVolumeSet, a.split.picker.open = a.muted, false, false
@@ -291,6 +294,7 @@ func (a *app) openSplitWindow(m appMode) {
 		a.split.on = true
 		a.split.detached = true
 		a.split.zoomed = false
+		a.split.drawerInit = false
 		a.split.winPinned = false
 		a.split.sideMuted, a.split.sideVolumeSet, a.split.picker.open = false, false, false
 		a.split.setSide(modeNone)
@@ -303,6 +307,7 @@ func (a *app) openSplitWindow(m appMode) {
 			a.splitVideo.player = nil
 			a.split.detached = true
 			a.split.zoomed = false
+			a.split.drawerInit = false
 			a.redrawerMode(a.mode)
 		}
 		if m != modeNone && a.split.side != m {
@@ -384,8 +389,7 @@ func (a *app) splitWindowView(c *ui.Context) {
 	side := a.split.side
 	book := side == modeFanqie
 	picking := side != modeNone && !book && (a.split.picker.open || !playing)
-	fqFocused := book && a.fq != nil && a.fq.inputFocused(c)
-	textFocused := c.Focused(a.split.picker.searchBox) || fqFocused || c.FocusTakesText()
+	textFocused := a.sideInputFocused(c) || c.FocusTakesText()
 
 	c.OnShortcut(0, ui.KeyEscape, a.splitWindowEscape)
 	a.windowPinKeys(c, true, a.toggleSplitWindowPin)
@@ -420,6 +424,14 @@ func (a *app) splitWindowView(c *ui.Context) {
 			c.OnShortcut(0, key, func() {
 				if !c.ShortcutRepeated() {
 					a.toggleSplitWindowFullScreen()
+				}
+			})
+		}
+		if !book && !picking && playing && a.sideHasDrawer() {
+			c.OnShortcut(0, ui.KeyC, func() {
+				if !c.ShortcutRepeated() {
+					a.split.drawerOpen = !a.split.drawerOpen
+					a.redraw()
 				}
 			})
 		}
@@ -465,6 +477,7 @@ func (a *app) splitWindowView(c *ui.Context) {
 	w, _ := a.sideRoom(c)
 	root.Children(func() {
 		a.sidePane(c, sp, playing, w)
+		a.sideDialogs(c)
 	})
 
 	if a.split.search {
@@ -526,6 +539,29 @@ func (a *app) detachedSideHeader(c *ui.Context, sp sidePlay, book bool, sideW fl
 	ui.Text(c, tl(title)).FontSize(13).TextColor(pal.muted).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 
 	if side != modeNone {
+		if !book && !a.split.picker.open && a.sideHasDrawer() {
+			lbl := a.sideDrawerLabel()
+			tip := onOff(a.split.drawerOpen, "收起副栏侧栏 (C)", "展开副栏侧栏 (C)")
+			a11y := onOff(a.split.drawerOpen, "收起副栏侧栏", "展开副栏侧栏")
+			btn := ui.ButtonBase(c.Key("split-win-drawer")).Row().Height(30).PaddingX(onOff(wide, float32(10), 8)).Gap(5).Radius(8).
+				AlignItems(ui.Center).Shrink(0).FocusRing(false).Label(tl(a11y)).Tooltip(tl(tip))
+			switch {
+			case a.split.drawerOpen:
+				btn.Background(pal.accent.Alpha(onOff(btn.Hovered(), float32(0.22), 0.14))).Border(1, pal.accent.Alpha(0.45))
+			case btn.Hovered():
+				btn.Background(pal.press)
+			}
+			ink := onOff(a.split.drawerOpen, pal.accent, pal.text)
+			btn.Children(func() {
+				ui.Icon(c, iconSidebar).Size(14, 14).TextColor(ink)
+				if wide {
+					ui.Text(c, tl(lbl)).FontSize(12.5).FontWeight(boldWeight(600)).TextColor(ink).SingleLine()
+				}
+			})
+			if btn.Clicked() {
+				a.split.drawerOpen = !a.split.drawerOpen
+			}
+		}
 		pickActive := !book && a.split.picker.open
 		if actionBtn("split-win-pick", iconSearch, "切换内容", onOff(book, "切换副屏窗口频道", "在副屏窗口搜索或切换内容"), pickActive) {
 			a.splitTogglePicker()

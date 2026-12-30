@@ -435,6 +435,7 @@ func (c *Client) postTVWithToken(ctx context.Context, path string, body map[stri
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", tvCobaltUA)
+		req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")
 		req.Header.Set("Origin", defaultBaseURL)
 		req.Header.Set("Referer", defaultBaseURL+"/tv")
 		req.Header.Set("Authorization", "Bearer "+token)

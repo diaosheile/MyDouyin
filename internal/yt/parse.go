@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -81,7 +82,7 @@ var (
 	reYTAtN          = regexp.MustCompile(`window\.ytAtN\(\s*(\{[\s\S]*?\})\s*\)`)
 	reHexEscape      = regexp.MustCompile(`\\x([0-9A-Fa-f]{2})`)
 	reBotGuardURL    = regexp.MustCompile(`//www\.google\.com/js/th/[^"'\\]+\.js`)
-	reChapterLine    = regexp.MustCompile(`(?m)^\s*((?:\d{1,2}:)?\d{1,2}:\d{2})\s*[-–—|]?\s*(.+?)\s*$`)
+	reChapterLine    = regexp.MustCompile(`(?m)^\s*(?:[-•·*]\s*)?(?:\d+[.、)]\s*)?[\[\(【（]?((?:\d{1,2}[:：])?\d{1,2}[:：]\d{2})[\]\)】）]?\s*[-–—|·:：]?\s*(.+?)\s*$`)
 	reLooseKey       = regexp.MustCompile(`([{,]\s*)([A-Za-z0-9_$]+)\s*:`)
 	reTrailingComma  = regexp.MustCompile(`,\s*([\]}])`)
 	reSingleQuoteStr = regexp.MustCompile(`'((?:[^'\\]|\\[\s\S])*)'`)
@@ -388,8 +389,14 @@ func parseLegacyVideoRenderer(m map[string]any) (Video, bool) {
 		PublishText:  textOf(m["publishedTimeText"]),
 		IsShort:      reel != nil,
 	}
+	fullViews := textOf(m["viewCountText"])
 	if v.ViewText == "" {
-		v.ViewText = textOf(m["viewCountText"])
+		v.ViewText = fullViews
+	}
+	if n := ParseViewCount(fullViews); n >= 0 {
+		v.ViewCount = n
+	} else if n := ParseViewCount(v.ViewText); n >= 0 {
+		v.ViewCount = n
 	}
 	parseThumbnailOverlays(&v, m["thumbnailOverlays"])
 
@@ -539,6 +546,9 @@ func parseLockupViewModel(m map[string]any) (Video, bool) {
 			}
 		}
 	}
+	if n := ParseViewCount(v.ViewText); n >= 0 {
+		v.ViewCount = n
+	}
 	return v, true
 }
 
@@ -556,13 +566,18 @@ func parseShortsLockup(m map[string]any) (Video, bool) {
 	if title == "" {
 		return Video{}, false
 	}
-	return Video{
+	viewText := asString(getPath(m, "overlayMetadata", "secondaryText", "content"))
+	v := Video{
 		ID:       id,
 		Title:    title,
-		ViewText: asString(getPath(m, "overlayMetadata", "secondaryText", "content")),
+		ViewText: viewText,
 		Cover:    normalizeThumb(id, bestThumbnail(getPath(m, "thumbnailViewModel", "thumbnailViewModel", "image"))),
 		IsShort:  true,
-	}, true
+	}
+	if n := ParseViewCount(viewText); n >= 0 {
+		v.ViewCount = n
+	}
+	return v, true
 }
 
 // TV puts the queue alongside unrelated suggestions in the pivot shelves.
@@ -643,6 +658,9 @@ func parseTileRenderer(m map[string]any) (Video, bool) {
 				v.PublishText = txt
 			}
 		}
+	}
+	if n := ParseViewCount(v.ViewText); n >= 0 {
+		v.ViewCount = n
 	}
 	return v, true
 }
@@ -826,7 +844,21 @@ func parseCaptions(playerResp map[string]any) []SubtitleTrack {
 
 func parseChapters(initData map[string]any, desc string) []Chapter {
 	var out []Chapter
-	seen := map[int]bool{}
+	seen := map[int]int{}
+	addChapter := func(title string, startSec int, thumb string) {
+		title = strings.TrimSpace(title)
+		if title == "" || startSec < 0 {
+			return
+		}
+		if idx, exists := seen[startSec]; exists {
+			if out[idx].Thumb == "" && thumb != "" {
+				out[idx].Thumb = thumb
+			}
+			return
+		}
+		seen[startSec] = len(out)
+		out = append(out, Chapter{Title: title, StartSec: startSec, Thumb: thumb})
+	}
 	var walk func(node any)
 	walk = func(node any) {
 		switch x := node.(type) {
@@ -834,18 +866,13 @@ func parseChapters(initData map[string]any, desc string) []Chapter {
 			if ch := asMap(x["chapterRenderer"]); ch != nil {
 				title := textOf(ch["title"])
 				startSec := asInt(ch["timeRangeStartMillis"]) / 1000
-				if title != "" && !seen[startSec] {
-					seen[startSec] = true
-					out = append(out, Chapter{Title: title, StartSec: startSec})
-				}
+				addChapter(title, startSec, bestThumbnail(ch["thumbnail"]))
 			}
 			if mm := asMap(x["macroMarkersListItemRenderer"]); mm != nil {
 				title := textOf(mm["title"])
 				ts := textOf(mm["timeDescription"])
-				startSec := parseDurationText(ts)
-				if title != "" && ts != "" && !seen[startSec] {
-					seen[startSec] = true
-					out = append(out, Chapter{Title: title, StartSec: startSec})
+				if ts != "" {
+					addChapter(title, parseDurationText(ts), bestThumbnail(mm["thumbnail"]))
 				}
 			}
 			for _, v := range x {
@@ -859,21 +886,25 @@ func parseChapters(initData map[string]any, desc string) []Chapter {
 	}
 	walk(initData)
 	if len(out) >= 2 {
+		sort.SliceStable(out, func(i, j int) bool { return out[i].StartSec < out[j].StartSec })
 		return out
 	}
 
-	// Fallback: parse "00:00 Intro" timestamps in description when >= 3 lines match.
+	// Fallback: parse "00:00 Intro" timestamps in description when >= 2 ascending lines match.
 	var parsed []Chapter
-	seenDesc := map[int]bool{}
-	for _, m := range reChapterLine.FindAllStringSubmatch(desc, 60) {
-		sec := parseDurationText(m[1])
-		title := strings.TrimSpace(m[2])
-		if title != "" && !seenDesc[sec] {
-			seenDesc[sec] = true
-			parsed = append(parsed, Chapter{Title: title, StartSec: sec})
+	for _, m := range reChapterLine.FindAllStringSubmatch(desc, 80) {
+		ts := strings.ReplaceAll(m[1], "：", ":")
+		sec := parseDurationText(ts)
+		title := strings.TrimSpace(strings.TrimLeft(m[2], "-–—|·:： "))
+		if title == "" {
+			continue
 		}
+		if len(parsed) > 0 && sec <= parsed[len(parsed)-1].StartSec {
+			continue
+		}
+		parsed = append(parsed, Chapter{Title: title, StartSec: sec})
 	}
-	if len(parsed) >= 3 {
+	if len(parsed) >= 2 {
 		return parsed
 	}
 	return nil
