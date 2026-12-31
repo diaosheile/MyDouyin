@@ -58,6 +58,7 @@ type RoomStatus struct {
 	Cover      string
 	Avatar     string
 	State      string // "live"|"replay"|"offline"
+	StartedAt  time.Time
 	CheckedAt  time.Time
 }
 
@@ -336,6 +337,7 @@ type betardRoom struct {
 	Nickname    string          `json:"nickname"`
 	OwnerName   string          `json:"owner_name"`
 	ShowStatus  flexInt         `json:"show_status"`
+	ShowTime    flexInt         `json:"show_time"` // when it last went on air
 	VideoLoop   flexInt         `json:"videoLoop"`
 	SecondLvl   string          `json:"second_lvl_name"`
 	CateName    string          `json:"cate_name"`
@@ -539,6 +541,7 @@ func (c *Client) CheckStatus(ctx context.Context, roomID string) (RoomStatus, er
 		Cover:      room.cover(),
 		Avatar:     room.avatar(),
 		State:      room.state(),
+		StartedAt:  live.StartUnix(int64(room.ShowTime)),
 		CheckedAt:  c.now(),
 	}, nil
 }

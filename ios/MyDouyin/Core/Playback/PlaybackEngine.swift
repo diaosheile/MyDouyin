@@ -1328,7 +1328,14 @@ final class PlaybackEngine: NSObject {
             to: CMTime(seconds: target, preferredTimescale: 600),
             toleranceBefore: tolerance,
             toleranceAfter: tolerance
-        )
+        ) { [weak self] landed in
+            // `state` has said `target` since the call; what reads the player's own clock (danmaku) looks again now.
+            guard landed else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                self.onStateChange?(self.state)
+            }
+        }
         state.currentSec = target
     }
 

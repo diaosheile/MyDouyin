@@ -79,9 +79,10 @@ type gqlChannel struct {
 	DisplayName string `json:"displayName"`
 	Avatar      string `json:"profileImageURL"`
 	Stream      *struct {
-		Title   string `json:"title"`
-		Viewers int64  `json:"viewersCount"`
-		Game    *struct {
+		Title     string    `json:"title"`
+		CreatedAt time.Time `json:"createdAt"`
+		Viewers   int64     `json:"viewersCount"`
+		Game      *struct {
 			DisplayName string `json:"displayName"`
 		} `json:"game"`
 		Preview string `json:"previewImageURL"`
@@ -95,7 +96,7 @@ type gqlChannel struct {
 }
 
 const channelFields = `login displayName profileImageURL(width:150) ` +
-	`stream{title viewersCount game{displayName} previewImageURL(width:640,height:360)} ` +
+	`stream{title createdAt viewersCount game{displayName} previewImageURL(width:640,height:360)} ` +
 	`broadcastSettings{title game{displayName}}`
 
 func (ch gqlChannel) title() string {
@@ -230,7 +231,12 @@ func (c *Client) CheckStatus(ctx context.Context, roomID string) (live.RoomStatu
 		return live.RoomStatus{}, err
 	}
 	login := strings.ToLower(ch.Login)
+	var started time.Time
+	if ch.Stream != nil {
+		started = ch.Stream.CreatedAt
+	}
 	return live.RoomStatus{
+		StartedAt:  started,
 		Platform:   live.PlatformTwitch,
 		RoomID:     login,
 		RealRoomID: login,

@@ -1836,6 +1836,7 @@ func (a *app) closeBrowserTab(id uint64) {
 		a.setPip(false)
 		a.browser.autoPipTabID = 0
 	}
+	closing.ml.stopRecordings()
 	wasActive := closing.id == a.browser.activeID
 	if wasActive {
 		if closing.kind == browserTabMode {

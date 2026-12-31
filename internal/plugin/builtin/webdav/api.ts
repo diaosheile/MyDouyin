@@ -1,5 +1,8 @@
 // WebDAV client, configured servers and preferences of MyWebDAV.
 
+import { normalizeBaseUrl } from "mydouyin:kit/http";
+import { decodeEntities, parseJSON } from "mydouyin:kit/text";
+
 declare const host: {
   kvGet(key: string): string | undefined;
   kvSet(key: string, val: string | null): void;
@@ -15,8 +18,6 @@ declare const host: {
   nowMillis(): number;
 };
 
-export const DEFAULT_DANMU_API = "https://api.dandanplay.net";
-export const DEFAULT_TMDB_API = "https://api.themoviedb.org";
 export const SEC_TMDB_KEY = "tmdb_key";
 const SEC_DRAFT_PASSWORD = "draft_password";
 const KV_SERVERS = "servers";
@@ -69,32 +70,6 @@ export class DavError extends Error {
     super(message);
     this.status = status;
   }
-}
-
-export function parseJSON<T>(raw: string | undefined | null): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
-
-export function normalizeBaseUrl(raw: string): { baseUrl: string; origin: string } {
-  let s = (raw || "").trim();
-  if (!s) throw new Error("请输入服务器地址");
-  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) s = "http://" + s;
-  let u: URL;
-  try {
-    u = new URL(s);
-  } catch {
-    throw new Error(`服务器地址格式无效：${raw}`);
-  }
-  if (u.protocol !== "http:" && u.protocol !== "https:") {
-    throw new Error("服务器地址要以 http:// 或 https:// 开头");
-  }
-  if (u.username || u.password) throw new Error("服务器地址里不要带用户名和密码，请填在下面的表单里");
-  return { baseUrl: u.origin + u.pathname.replace(/\/+$/, ""), origin: u.origin };
 }
 
 export function getServers(): Server[] {
@@ -205,17 +180,8 @@ export function fileUrl(srv: Server, path: string): string {
   return srv.url + path.split("/").map(encodeURIComponent).join("/");
 }
 
-const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
 function xmlText(s: string): string {
-  return s
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex, dec, name) => {
-      if (hex) return String.fromCodePoint(parseInt(hex, 16));
-      if (dec) return String.fromCodePoint(parseInt(dec, 10));
-      return XML_ENTITIES[name] || all;
-    })
-    .trim();
+  return decodeEntities(s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")).trim();
 }
 
 function xmlTag(xml: string, tag: string): string {

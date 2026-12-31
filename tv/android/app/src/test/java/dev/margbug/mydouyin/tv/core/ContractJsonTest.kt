@@ -70,6 +70,18 @@ class ContractJsonTest {
         assertEquals(Mode.TVBOX, mode.id)
         assertEquals("#0EA5E9", mode.accentColor)
         assertEquals(PluginPlayer("vertical", "cover", "hidden"), fixture("pluginModeInfo", ModeInfo.serializer()).player)
+        assertEquals(
+            listOf(
+                WebLogin(
+                    title = "网页登录", hint = "点右上角的「登录」", url = "https://notes.example/login",
+                    domains = listOf("notes.example", "notes.test"), popupHosts = listOf("qq.com"),
+                    sessionCookies = listOf("session"), requiredCookies = listOf("session", "csrf"), visitorSession = true,
+                    settleSec = 3, tokenJs = "localStorage.token", userAgent = "Notes/1.0", nativeUserAgent = true, proxied = true,
+                ),
+            ),
+            fixture("pluginModeInfo", ModeInfo.serializer()).webLogins,
+        )
+        assertEquals(listOf(QrLogin("main", "主站扫码登录")), fixture("pluginModeInfo", ModeInfo.serializer()).qrLogins)
         val modes = fixture("modesResponse", ModesResponse.serializer()).modes
         assertEquals(listOf(Mode.TVBOX, Mode.LIVE), modes.map { it.id })
 
@@ -127,7 +139,9 @@ class ContractJsonTest {
         val session = fixture("playSession", PlaySession.serializer())
         assertEquals("12345", session.authorId)
         assertEquals("2026-12-13" to "广东", session.pubTime to session.ipLabel)
+        assertEquals(1797159120L, session.publishedAt)
         assertEquals("作者声明：内容由 AI 生成", session.aiNotice)
+        assertTrue(session.liveDvr)
         assertEquals(req.audioQuality, session.audioQualities.single { it.active }.id)
         assertEquals(req.audioTrack, session.audioTracks.single { it.active }.id)
         assertEquals(listOf("ja.3", "en.4"), session.audioTracks.map { it.id })
@@ -297,6 +311,8 @@ class ContractJsonTest {
         assertEquals("user1", biliAuth.account)
         assertFalse(biliAuth.multiAccount)
         assertTrue(auth.modes["youtube"]!!.multiAccount)
+        val hongguo = auth.modes.getValue("hongguo")
+        assertTrue(hongguo.multiAccount && hongguo.canQr && hongguo.signedIn)
         assertTrue(biliAuth.canQr && !biliAuth.canImport)
         assertTrue(auth.modes["live"]!!.canImport)
         val accounts: List<SavedAccount> = fixture("authAccounts", AccountsResponse.serializer()).accounts

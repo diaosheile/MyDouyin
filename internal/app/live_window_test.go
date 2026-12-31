@@ -38,7 +38,7 @@ func TestLiveWindowPopOutAndDock(t *testing.T) {
 	}
 	env.tt.ClickAt(btn.X+btn.W/2, btn.Y+btn.H/2)
 	env.settle()
-	if len(l.windows) != 1 || l.layout != liveLayout1Plus2 || l.cells[1].platform != livepkg.PlatformBili || l.cells[3].hasRoom() {
+	if len(l.windows) != 1 || l.layout != liveLayout2x2 || l.cells[1].hasRoom() || !l.cells[3].hasRoom() {
 		t.Fatalf("after pop-out: windows=%d layout=%s second=%s", len(l.windows), l.layout, l.cells[1].platform)
 	}
 	lw := l.windows[0]
@@ -62,8 +62,8 @@ func TestLiveWindowPopOutAndDock(t *testing.T) {
 	}
 	tt.Frame()
 	env.settle()
-	if !lw.closed || len(l.windows) != 0 || l.layout != liveLayout2x2 || l.cells[3] != cell || cell.owner != nil || l.focusedSlot != 3 {
-		t.Fatal("dock did not expand and focus the first free pane")
+	if !lw.closed || len(l.windows) != 0 || l.layout != liveLayout2x2 || l.cells[1] != cell || cell.owner != nil || l.focusedSlot != 1 {
+		t.Fatal("dock did not return to and focus the free pane")
 	}
 	lw.close()
 	check()
@@ -249,7 +249,7 @@ func TestLiveWindowFullGridAndDuplicateRoom(t *testing.T) {
 	if a.livePopOutCell(0) != lw || !duplicate.isClosed() || a.livePlaying() {
 		t.Fatal("duplicate grid stream was not released")
 	}
-	for i, id := range []string{"1", "2", "3", "4"} {
+	for i, id := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "10"} {
 		a.liveOpenRoomInSlot(i, livepkg.PlatformDouyu, id, "", "", "", "")
 	}
 	env.settle()
@@ -310,6 +310,69 @@ func TestLiveWindowRoomMenusAndMinimumSize(t *testing.T) {
 	env.settle()
 	if len(a.ml.windows) != 2 || a.ml.windows[1].cell.pl.vp != original {
 		t.Fatal("grid context menu lost the player")
+	}
+}
+
+// #1874: the title bar lies over the picture, gone once the pointer leaves,
+// and 屏幕尺寸 sizes the window by the picture.
+func TestLiveWindowFloatingBarAndSizes(t *testing.T) {
+	env := newMyLiveTestEnv(t)
+	a := env.a
+	a.now = nil
+	a.switchMode(modeLive)
+	lw := a.liveOpenRoomInWindow(livepkg.PlatformHuya, "1874", "", "", "", "")
+	env.settle()
+	tt := ui.NewTester(lw.view, 960, 540)
+	frame := func(name string) {
+		t.Helper()
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		shot(t, tt, name)
+	}
+	tt.Move(480, 200)
+	frame("window-hover.png")
+	rec, ok := tt.Find("开始录制")
+	dock, shown := tt.Find("收回主窗口")
+	if !ok || !shown || rec.Y < dock.Y+dock.H {
+		t.Fatalf("under the pointer: 录制 %v, title bar %v", rec, dock)
+	}
+	tt.Move(-10, -10)
+	frame("window-clean.png")
+	if _, shown := tt.Find("收回主窗口"); shown {
+		t.Fatal("the title bar stays after the pointer left")
+	}
+	tt.SetTitleBar(ui.TitleBar{Height: liveWindowBarH, Right: 138}) // Windows' buttons
+	lw.chatOpen = true
+	tt.Move(300, 200)
+	frame("window-chat.png")
+	if r, ok := tt.Find("收起互动栏"); !ok || r.Y < liveWindowBarH && r.X+r.W > 960-138 {
+		t.Fatalf("互动's close button is under the window's: %v", r)
+	}
+	lw.chatOpen = false
+	tt.RightClickAt(400, 300)
+	tt.Frame()
+	if err := tt.ChooseMenuItem("屏幕尺寸", "铺满去黑边"); err != nil || !lw.cell.isCover() {
+		t.Fatalf("屏幕尺寸 menu: %v", err)
+	}
+	tt.Key(ui.Alt, ui.KeyEnter)
+	if !lw.fullScreen() {
+		t.Fatal("Alt+Enter did not go full screen")
+	}
+
+	d := mygo.Display{WorkArea: mygo.Rectangle{Width: 1707, Height: 1027}, ScaleFactor: 1.5}
+	cur := mygo.Rectangle{X: 300, Y: 200, Width: 1000, Height: 700}
+	for i, want := range []mygo.Rectangle{
+		{X: 480, Y: 370, Width: 640, Height: 360},
+		{X: 160, Y: 190, Width: 1280, Height: 720},
+		{X: 0, Y: 67, Width: 1707, Height: 960}, // 1.5x is wider than the screen
+	} {
+		if got := liveWinSizes[i].bounds(1920, 1080, 0, cur, d); got != want {
+			t.Errorf("%s: %v, want %v", liveWinSizes[i].label, got, want)
+		}
+	}
+	if got := (liveWinSize{}).bounds(1920, 1080, 304, cur, d); got.Width != 1000 || got.Height != 392 {
+		t.Errorf("beside 互动: %v", got)
 	}
 }
 
@@ -436,5 +499,36 @@ func TestWindowKeepsItsOwnTab(t *testing.T) {
 	bw.close()
 	if len(bili.bili.windows) != 0 {
 		t.Fatal("the closed video window is still listed")
+	}
+}
+
+// #1916: a minimized main window builds no frame, so the rooms of MyLive's
+// grid are followed as the other modes' players are: a stream that breaks
+// meanwhile plays again before the window is back.
+func TestLiveGridFollowedWhileMinimized(t *testing.T) {
+	t.Parallel()
+	env := newMyLiveTestEnv(t)
+	a := env.a
+	a.switchMode(modeLive)
+	a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "6", "", "", "", "")
+	env.settle()
+	cell := a.ml.cells[0]
+	a.awayMainMin = true
+	a.syncFollowAway()
+	t.Cleanup(func() { a.followAway(false) })
+	if a.awayStop == nil {
+		t.Fatal("a playing room is not followed while minimized")
+	}
+	broken := cell.pl.vp.(*fakeLiveVideoPlayer)
+	broken.setErr(errors.New("decoder failed"))
+	a.followVideo()
+	drainPostedUntil(t, a, 5*time.Second, func() bool { return cell.pl.vp != nil && cell.pl.vp != videoPlayer(broken) })
+	if !broken.isClosed() || !cell.pl.vp.Playing() {
+		t.Fatal("the broken stream was not opened again")
+	}
+	a.liveToggleCellPlay(0)
+	a.followVideo()
+	if a.awayStop != nil {
+		t.Fatal("still followed with its only room paused")
 	}
 }

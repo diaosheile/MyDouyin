@@ -30,6 +30,7 @@ import dev.margbug.mydouyin.tv.core.CoreJson
 import dev.margbug.mydouyin.tv.core.ErrorAction
 import dev.margbug.mydouyin.tv.core.ErrorDetail
 import dev.margbug.mydouyin.tv.core.TvSettings
+import dev.margbug.mydouyin.tv.ui.phone.PhoneSourcesList
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -155,6 +156,18 @@ class SourcesPaneUaTest {
             savedSettings.size == 2 && vm.sources.valueOrNull?.localType3?.isEmpty() == true
         }
         composeRule.onNodeWithText("已跳过 1 个安卓源", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    /** A phone turns the engine on from MyTV's own 片源 list too (#1875). */
+    @Test
+    fun phoneSourcesTurnOnLocalT3() {
+        showSources { PhoneSourcesList(it, inBrowse = true, bottomPadding = 0.dp) }
+        composeRule.onNodeWithText("本机 T3 DEX 引擎（实验）").performScrollTo().performClick()
+        composeRule.waitUntil(60_000) {
+            ShadowLooper.idleMainLooper()
+            composeRule.onAllNodes(hasText("本机可解析 · DEX")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(savedSettings.single().tvboxLocalT3)
     }
 
     @Test

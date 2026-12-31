@@ -259,6 +259,50 @@ final class PlaybackEngineTests: XCTestCase {
         XCTAssertEqual(fwd1, 23.0 + step, accuracy: 0.00001)
     }
 
+    /// With nothing to move the display link stops; what may put a bullet elsewhere brings it back.
+    func testDanmakuDisplayLinkStopsWithNothingToMoveAndWakes() async throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let overlay = DanmakuOverlayView(frame: window.bounds)
+        window.addSubview(overlay)
+        window.layoutIfNeeded()
+        var mediaTime = 0.0
+        var rate: Float = 1
+        overlay.clock = { mediaTime }
+        overlay.playbackRate = { rate }
+        overlay.scheduler.add([item(10, "ten"), item(30, "thirty")])
+        func expect(_ done: () -> Bool, line: UInt = #line) async throws {
+            for _ in 0..<40 where !done() { try await Task.sleep(nanoseconds: 50_000_000) }
+            XCTAssertTrue(done(), line: line)
+        }
+        try await expect { overlay.isDisplayLinkPaused }
+
+        // The gap before a bullet: the player's tick wakes it in time.
+        mediaTime = 9.5
+        overlay.wake()
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertFalse(overlay.isDisplayLinkPaused)
+        mediaTime = 10
+        try await expect { overlay.subviews.count == 1 }
+
+        // Paused, it stops with the bullet still there, and a seek redraws the picture sought.
+        rate = 0
+        try await expect { overlay.isDisplayLinkPaused }
+        XCTAssertEqual(overlay.subviews.count, 1)
+        mediaTime = 20
+        overlay.wake()
+        try await expect { overlay.subviews.isEmpty && overlay.isDisplayLinkPaused }
+
+        // A live room's line, long after the last.
+        overlay.playbackRate = nil
+        overlay.scheduler.clear()
+        overlay.clock = { CACurrentMediaTime() }
+        try await expect { overlay.isDisplayLinkPaused }
+        overlay.pushLive(item(0, "live"))
+        try await expect { overlay.subviews.count == 1 }
+    }
+
     func testDanmakuOverlayUsesBakedShadowTransformsAndPreservesBulletsOnPause() throws {
         let overlay = DanmakuOverlayView(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
         overlay.layoutSubviews()

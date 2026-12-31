@@ -279,7 +279,9 @@ type page struct {
 	restart func() dy.Pager[dy.Video] // a root's list from the top, as refresh takes it; nil goes on with next
 	// loadedAt is when the list's first batch came since it was last
 	// emptied: shown again listStaleAfter later, it loads anew (#1010).
+	// dirty forces a reload on next entry (e.g. after liking or saving).
 	loadedAt time.Time
+	dirty    bool
 
 	// A video played from 引力场 plays over its source's list, which fetches
 	// for both (playFromOrbit); fromGen is the source's gen then: refreshed
@@ -450,6 +452,8 @@ type app struct {
 	liveChatHidden            bool // Douyin room preference, independent of clear and theater modes
 	liveFullscreenCompose     bool // the live comment composer floating over fullscreen video (#1637)
 	liveAnonymous             bool
+	liveRecordDir             string
+	liveRecordFollow          bool
 	liveDanmakuOff            bool // MyLive's 全部弹幕 off, as last chosen (#1193)
 	liveHideGifts             bool // 屏蔽礼物: live chats leave out gift messages (#1137)
 
@@ -562,7 +566,7 @@ type app struct {
 	dmNotify        func(mygo.NotificationOptions)
 	onDMRedraw      func() // optional test hook called before a.redraw on DM updates
 	trayDMCount     int
-	trayDMEnglish   bool
+	trayDMLang      string
 
 	favoriteStickers *dmStickerPage
 
@@ -676,8 +680,8 @@ type app struct {
 	theaterPrev    bool          // theater as it was when full screen came on, which leaving it by toggle restores (#24)
 	tookScreen     bool          // the player made the window full screen, and takes it out again; false for one the user made so (#1544)
 	winFS          bool          // window full-screen state when win is nil (tests)
-	topLeftEnd     float32       // the top bar's left group's right edge, as laid out last (searchField)
-	topRightX      float32       // the top-right buttons' left edge, as laid out last
+	topLeftEnd     float32       // the top bar's left group's right edge in the bar, as laid out last (searchField)
+	topRightX      float32       // the top-right buttons' left edge in the bar, as laid out last
 	accountRect    ui.Rect       // the account card's box as laid out last, which the pointer may cross into from the picture (orbit.go)
 	accountMute    bool          // a press put the account card away until the pointer leaves the picture
 	mineFrom       []*page       // the pages 我的 was opened over, which its back button returns to
@@ -965,7 +969,7 @@ type app struct {
 	refreshSavesProgress bool       // refresh snapshots can be restored by browser back (#1181)
 	escapeRefresh        bool       // Esc at an exhausted root refreshes it (#1182)
 	defaultVideoPanel    string     // default panel for newly opened videos (#1185)
-	hubLast              hub.Item   // the item recorded last, which a relaunch for an update opens again (#131)
+	hubLast              hub.Item   // the item recorded last, which a relaunch opens again (#131)
 
 	mouseGestures                 bool         // 鼠标手势 (#1130)
 	mouseSideNavigation           bool         // 鼠标侧键作为浏览器前进 / 后退 (#1180)
@@ -1087,6 +1091,7 @@ type app struct {
 	hgWheelVolume        bool   // Alt reverses the picture's wheel action
 	hgNextSeasonOff      bool   // a season's last episode ends there, not on the next season's first (#189)
 	hgSourceReader       bool   // Media Engine here rejected 红果's HEVC: open episodes with Source Reader (#52)
+	hgSoftDecode         bool   // 红果软件解码: open episodes with Source Reader, as chosen in 设置 (#1869)
 	hgOpenAhead          bool   // open the next episode before this one ends, on Windows, where opening takes long (#1381)
 	hgOneEngine          bool   // the GPU's driver hangs with a second Media Engine open beside the one playing (#1442, #1561)
 	hgOneEngineSet       *bool  // 单解码引擎 as chosen in 设置, nil for as hgOneEngine (#1561)
@@ -1146,6 +1151,7 @@ type app struct {
 	fqPageAnimation      string
 	fqPageMode           string // "", "scroll", "paged", "double"
 	fqSpineStyle         string
+	fqTraditional        bool // 正文转为繁体 (#1866)
 	fqBookPaper          bool // 书页质感
 	fqTapTurn            string // "", "off", "lr", "lcr"
 	fqCacheLimitMB       int    // default 100 (0..2048); paired with fqCacheLimitSet
@@ -1969,6 +1975,12 @@ func (a *app) sendWrite(s *slot, busy, on *bool, n *int, send func(string, bool)
 		post(func() {
 			*busy = false
 			if err == nil {
+				switch what {
+				case "点赞":
+					a.markMineDirty("喜欢")
+				case "收藏":
+					a.markMineDirty("收藏")
+				}
 				if *on != want { // pressed again meanwhile
 					a.sendWrite(s, busy, on, n, send, what, want)
 				}
@@ -5150,8 +5162,32 @@ func (a *app) refresh(p *page) {
 
 // listStaleAfter is how long a list of covers is kept: shown again later, it
 // loads anew, so that 直播 drops rooms that ended long ago and 精选 and
-// 关注 show what is new (#1010).
-const listStaleAfter = 20 * time.Minute
+// 关注 show what is new (#1010). Personal mine tabs (喜欢/收藏/稍后再看) use a
+// much shorter window so changes made on Douyin Web/phone show up promptly.
+const (
+	listStaleAfter     = 20 * time.Minute
+	mineListStaleAfter = 15 * time.Second
+)
+
+func (a *app) markMineDirty(tab string) {
+	if p := a.mine[tab]; p != nil {
+		p.dirty = true
+	}
+}
+
+func (a *app) isFreshMineTab(p *page) bool {
+	if a.mine == nil || p == nil {
+		return false
+	}
+	return p == a.mine["喜欢"] || p == a.mine["收藏"] || p == a.mine["稍后再看"]
+}
+
+func (a *app) staleLimit(p *page) time.Duration {
+	if a.isFreshMineTab(p) {
+		return mineListStaleAfter
+	}
+	return listStaleAfter
+}
 
 // needsLogin tells whether p's list stopped at Douyin saying the user is not
 // signed in.
@@ -5176,8 +5212,10 @@ func (a *app) resumeSignedOutPages() {
 // and was loaded listStaleAfter ago or more; a page playing a video, as
 // 推荐 always does, is left as it is.
 func (a *app) refreshStale(p *page) {
-	if p == nil || !p.grid || p.playing || p.restart == nil || p.loadedAt.IsZero() ||
-		a.clockNow().Sub(p.loadedAt) < listStaleAfter {
+	if p == nil || !p.grid || p.playing || p.restart == nil {
+		return
+	}
+	if !p.dirty && (p.loadedAt.IsZero() || a.clockNow().Sub(p.loadedAt) < a.staleLimit(p)) {
 		return
 	}
 	a.empty(p)
@@ -5213,6 +5251,7 @@ func (a *app) empty(p *page) {
 	p.emptyBatches = 0
 	p.skipRun = 0
 	p.loadedAt = time.Time{}
+	p.dirty = false
 	for _, s := range p.list {
 		a.release(s)
 	}
@@ -6496,6 +6535,8 @@ func (a *app) awayPlaybackActive() bool {
 	case a.pluginPlaying():
 		p := a.activePlugin()
 		return p != nil && p.player != nil && !p.player.paused && !p.player.finished
+	case a.mode == modeLive && a.ml != nil:
+		return slices.ContainsFunc(a.ml.cells[:], func(cell *liveCell) bool { return cell.hasRoom() && cell.playbackActive() })
 	case a.mode == modeXimalaya:
 		return a.xmPlaying()
 	}
@@ -6587,6 +6628,11 @@ func (a *app) followVideo() {
 			follow(pl.pl.vp)
 			a.pluginTick(p, pl, pl.at(), pl.duration())
 		}
+	case a.mode == modeLive:
+		// Unless Live.Sync goes on taking the pictures due, a room minimized
+		// for a minute comes back all but frozen on Windows, and after some
+		// 6.5 minutes Media Foundation stops it for good (#1916).
+		a.liveTick(nil)
 	case a.mode == modeXimalaya && a.xmPlaying():
 		a.xmTick()
 	case a.isShortVideo() && !a.paused && len(a.pages) > 0:
@@ -6752,6 +6798,9 @@ func (a *app) search(q string) {
 	if q = strings.TrimSpace(q); q != "" {
 		a.cancelSuggestions()
 		a.query = q
+		if !a.isTikTok() && a.openSearchedLink(q) {
+			return
+		}
 		if a.hub != nil {
 			a.hub.RecordSearch(q, a.shortVideoSource())
 		}
@@ -7504,6 +7553,7 @@ func Run() error {
 	a.ttWeb.a = a
 	a.ytWeb.a = a
 	c.SetWeb(&a.web)
+	c.EnableAppCommentFallback()
 	if cliDevDirs, _, derr := extractPluginDevArgs(filterSystemArgs(os.Args[1:])); derr == nil {
 		a.pluginDevDirs = collectPluginDevDirs(cliDevDirs)
 	} else {

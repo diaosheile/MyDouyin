@@ -1075,7 +1075,7 @@ func (c *Core) importFilesForPlatform(platform string, companionOrigin bool, fil
 			continue
 		}
 		if pluginID, ok := companion.PluginSessionIDFromPath(rel); ok {
-			if !companion.InspectPluginSession(pluginID, f.Data).LoggedIn {
+			if !companion.InspectPluginSessionOf(c.plugins, pluginID, f.Data).LoggedIn {
 				continue
 			}
 			if err := writeFileAtomic(dest, f.Data); err != nil {

@@ -260,8 +260,8 @@ class PhoneBrowseUiTest {
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         core.await { vm.liveGroups is Load.Ready && vm.currentChannel()?.id == "live" }
 
-        compose.onNodeWithText("直播源 · 源一 (1)").performClick()
-        compose.onNodeWithText("源二 · 1 个频道").assertIsDisplayed().performClick()
+        compose.onNodeWithText("一台").assertIsDisplayed()
+        compose.onNodeWithText("源二").assertIsDisplayed().performClick()
         compose.onNodeWithText("二台").assertIsDisplayed()
     }
 
@@ -528,6 +528,7 @@ class PhoneBrowseUiTest {
             }
         }
         val vm = core.readyVm(Mode.DOUYIN)
+        vm.listWebLogins()
         compose.setContent {
             CompositionLocalProvider(LocalIsTv provides false) {
                 PhoneBrowseScreen(vm, embeddedShortFeed = { _, items -> androidx.tv.material3.Text("嵌入刷视频 ${items.size}") })

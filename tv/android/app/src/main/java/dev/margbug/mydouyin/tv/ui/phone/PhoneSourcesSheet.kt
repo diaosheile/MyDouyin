@@ -52,6 +52,7 @@ import dev.margbug.mydouyin.tv.core.TvboxSources
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.DEPOT_KIND
 import dev.margbug.mydouyin.tv.ui.Load
+import dev.margbug.mydouyin.tv.ui.T3Diagnostics
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneBottomSheet
@@ -63,6 +64,7 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSecondaryButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSectionGroup
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
+import dev.margbug.mydouyin.tv.ui.valueOrNull
 
 /** The four things 「添加订阅/网盘」 adds (iOS `didTapAddSource`): wire kind, drive type, and which fields it asks for. */
 internal enum class SourceFormKind(val label: String, val kind: String, val type: String, val hint: String) {
@@ -124,6 +126,13 @@ internal fun LazyListScope.phoneSourceItems(
                     }
                 }
             }
+        }
+    }
+    item(key = "sources-local-t3") {
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PhoneSectionGroup { LocalT3SwitchRow(vm) }
+            val s = vm.sources.valueOrNull
+            if (vm.settings.tvboxLocalT3 && s != null) T3Diagnostics(s.localType3, s.skippedType3)
         }
     }
     item(key = "sources-add") {

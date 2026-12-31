@@ -345,6 +345,9 @@ type fakeDYAPI struct {
 	profileErr      error
 	postPages       map[string][][]dy.Video
 	postErr         error
+	music           dy.Music
+	musicErr        error
+	musicPages      [][]dy.Video
 
 	published []dy.PublishCommentReq
 
@@ -445,6 +448,8 @@ func (f *fakeDYAPI) Liked(secUID string) dy.Pager[dy.Video] {
 
 func (f *fakeDYAPI) CollectedMixes() dy.Pager[dy.CollectedMix] { return nil }
 func (f *fakeDYAPI) MixVideos(string) dy.Pager[dy.Video]       { return slicePager(nil, nil) }
+func (f *fakeDYAPI) MusicInfo(string) (dy.Music, int64, error) { return f.music, 240316, f.musicErr }
+func (f *fakeDYAPI) MusicVideos(string) dy.Pager[dy.Video]     { return slicePager(f.musicPages, nil) }
 
 func (f *fakeDYAPI) Collected() dy.Pager[dy.Video] {
 	return slicePager(f.collectedPages, f.collectedErr)
@@ -972,6 +977,8 @@ func (f *tracingDYAPI) Following(string) dy.Pager[dy.User]        { return slice
 func (f *tracingDYAPI) Liked(string) dy.Pager[dy.Video]           { return slicePager(nil, nil) }
 func (f *tracingDYAPI) CollectedMixes() dy.Pager[dy.CollectedMix] { return nil }
 func (f *tracingDYAPI) MixVideos(string) dy.Pager[dy.Video]       { return slicePager(nil, nil) }
+func (f *tracingDYAPI) MusicInfo(string) (dy.Music, int64, error) { return dy.Music{}, 0, nil }
+func (f *tracingDYAPI) MusicVideos(string) dy.Pager[dy.Video]     { return slicePager(nil, nil) }
 func (f *tracingDYAPI) Collected() dy.Pager[dy.Video]             { return slicePager(nil, nil) }
 func (f *tracingDYAPI) WatchLater() dy.Pager[dy.Video]            { return slicePager(nil, nil) }
 func (f *tracingDYAPI) MyPosts(string) dy.Pager[dy.Video]         { return slicePager(nil, nil) }
@@ -2132,13 +2139,13 @@ func TestDouyinShortMetadataFields(t *testing.T) {
 		t.Fatalf("a region Douyin did not name: %+v", card.Extra)
 	}
 	v.Place, v.AINotice = "广东", "作者声明：内容由 AI 生成"
-	if card, sess := shortCard(e, ModeDouyin, v), shortSession(e, ModeDouyin, v, true); card.Extra["ipLabel"] != "广东" || sess.PubTime != "2026-12-13" || sess.IPLabel != "广东" ||
+	if card, sess := shortCard(e, ModeDouyin, v), shortSession(e, ModeDouyin, v, true); card.Extra["ipLabel"] != "广东" || sess.PubTime != "2026-12-13" || sess.PublishedAt != created.Unix() || sess.IPLabel != "广东" ||
 		card.Extra["aiNotice"] != v.AINotice || sess.AINotice != v.AINotice {
 		t.Fatalf("posted: card %+v, session %q %q", card.Extra, sess.PubTime, sess.IPLabel)
 	}
 	undated := v
 	undated.Created = time.Unix(0, 0) // what create_time 0 parses to
-	if card, sess := shortCard(e, ModeDouyin, undated), shortSession(e, ModeDouyin, undated, true); card.Extra["pubTime"] != nil || sess.PubTime != "" {
+	if card, sess := shortCard(e, ModeDouyin, undated), shortSession(e, ModeDouyin, undated, true); card.Extra["pubTime"] != nil || sess.PubTime != "" || sess.PublishedAt != 0 {
 		t.Fatalf("no time dated %v, %q", card.Extra["pubTime"], sess.PubTime)
 	}
 	act := shortActions(v, true)
