@@ -249,12 +249,15 @@ type Comment struct {
 
 // CommentSegment is a run of a comment's text. Kind is "text", "emote"
 // (Text such as [doge], drawn from URL), "mention" (@name), "url" (a link
-// to URL) or "search" (a word the site links to its search).
+// to URL) or "search" (a word the site links to its search). A creator's
+// extra["signatureSegments"] is their signature in the same runs, where a
+// mention's AuthorID opens the account named as author:<AuthorID>.
 type CommentSegment struct {
-	Kind string `json:"kind"`
-	Text string `json:"text"`
-	URL  string `json:"url,omitempty"`
-	Size int    `json:"size,omitempty"`
+	Kind     string `json:"kind"`
+	Text     string `json:"text"`
+	URL      string `json:"url,omitempty"`
+	Size     int    `json:"size,omitempty"`
+	AuthorID string `json:"authorId,omitempty"`
 }
 
 // EmotePackage is a tab of a mode's comment emote panel; in a Text tab
@@ -427,7 +430,10 @@ type PlaySession struct {
 	IsVertical          bool              `json:"isVertical"`
 	AspectRatio         float64           `json:"aspectRatio"`
 	StreamURL           string            `json:"streamUrl"`
-	StreamType          string            `json:"streamType"` // hls dash progressive
+	StreamType          string            `json:"streamType"`               // hls dash progressive
+	WebURL              string            `json:"webUrl,omitempty"`         // a live room's page on its site, to share
+	StreamHost          string            `json:"streamHost,omitempty"`     // the CDN node a live stream comes from, which StreamURL, on this device, does not say
+	StreamProtocol      string            `json:"streamProtocol,omitempty"` // flv or hls, as that node sends it
 	VideoCodec          string            `json:"videoCodec,omitempty"`
 	Headers             map[string]string `json:"headers"`
 	AudioURL            string            `json:"audioUrl"`

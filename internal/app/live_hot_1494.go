@@ -47,7 +47,7 @@ func (a *app) liveReloadHot(l *liveApp) {
 	if svc == nil {
 		return
 	}
-	a.liveListRooms(h, l.platformFilter, svc.Hot(l.session, l.platformFilter))
+	a.liveListRooms(h, l.platformFilter, svc.Hot(l.session, l.platformFilter, a.livePlatformsOff()...))
 }
 
 // liveListRooms starts h over with the rooms next pages through.

@@ -111,7 +111,7 @@ const (
 	dyQRSSOFallbackPolls     = 2
 	dyQRSSOFallbackWait      = 6 * time.Second
 	dyQRStageEvalTimeout     = 12 * time.Second
-	dyQREmptyTimeout         = 20 * time.Second
+	dyQRWebTimeout           = 75 * time.Second // a slow TV showed the code 34s in (#1994)
 	dyFollowLiveTimeout      = 4 * time.Second
 	dyLiveFreshTTL           = 2 * time.Minute
 	dyVODStaleTTL            = 10 * time.Minute
@@ -2172,13 +2172,6 @@ func (m *dyMode) QRPoll(ctx context.Context, id string) (QRPoll, error) {
 			m.mu.Unlock()
 			return expired, nil
 		}
-		// Each stage gets the whole budget: earlier stages' timeouts must not spend the last one's.
-		if !m.qr.gotQR && now.Sub(m.qr.stageStartedAt) >= dyQREmptyTimeout {
-			msg := dyQRFailMessage(m.qr)
-			m.qr = dyQRSession{}
-			m.mu.Unlock()
-			return QRPoll{Status: QRFailed, Message: msg}, nil
-		}
 		m.qr.stageEmptyPolls++
 		emptyPolls := m.qr.stageEmptyPolls
 		stageElapsed := now.Sub(m.qr.stageStartedAt)
@@ -2201,7 +2194,8 @@ func (m *dyMode) QRPoll(ctx context.Context, id string) (QRPoll, error) {
 					}
 				}
 			case dyQRStageWeb:
-				if emptyPolls >= 3 && stageElapsed >= dyQRCreatorFallbackWait {
+				// The page loads its code after it has loaded itself, so empty polls in a row say nothing.
+				if stageElapsed >= dyQRWebTimeout {
 					m.mu.Lock()
 					msg := dyQRFailMessage(m.qr)
 					if m.qr.id == id {
@@ -2210,6 +2204,7 @@ func (m *dyMode) QRPoll(ctx context.Context, id string) (QRPoll, error) {
 					m.mu.Unlock()
 					return QRPoll{Status: QRFailed, Message: msg}, nil
 				}
+				return QRPoll{Status: QRWaiting, Message: "正在加载二维码，较慢的设备可能要一分钟左右，请耐心等待；也可以改用「网页登录」"}, nil
 			}
 		}
 		return QRPoll{Status: QRWaiting, Message: "正在获取抖音二维码…"}, nil
@@ -2746,6 +2741,12 @@ func dyUserCard(e *env, videos *videoCache, users *userCache, u dy.User, signedI
 	users.put(u)
 	extra := creatorExtra(u.FollowStatus > 0, signedIn && (u.UID != "" || u.ID != ""), u.Signature, u.Followers, int64(u.Liked), int64(u.Works))
 	extra["uid"], extra["handle"], extra["place"], extra["following"] = u.UID, u.Handle, u.Place, u.Following
+	if segs := dySignatureSegments(u); segs != nil {
+		extra["signatureSegments"] = segs
+	}
+	if tags := dyProfileTags(u); tags != nil {
+		extra["profileTags"] = tags
+	}
 	badge := ""
 	if u.Live != nil {
 		if rid := cardID(*u.Live); rid != "" && rid != "live:" {
@@ -2769,6 +2770,47 @@ func dyUserCard(e *env, videos *videoCache, users *userCache, u dy.User, signedI
 		Badge:       badge,
 		Extra:       extra,
 	}
+}
+
+// dyProfileTags is what u's page shows of them as labels, as Douyin's own does:
+// 女·20岁, 河南·郑州, the school, the verification. What is hidden has none (#1979).
+func dyProfileTags(u dy.User) []string {
+	person := u.Gender
+	if u.Age > 0 {
+		person = strings.TrimPrefix(fmt.Sprintf("%s·%d岁", u.Gender, u.Age), "·")
+	}
+	verified := u.Verified
+	if verified != "" {
+		verified = "认证：" + verified
+	}
+	var tags []string
+	for _, tag := range []string{person, u.Region, u.School, verified} {
+		if tag != "" {
+			tags = append(tags, tag)
+		}
+	}
+	return tags
+}
+
+// dySignatureSegments is u's signature in runs, its @某人 each with the account
+// it opens; nil for one that names nobody (#1977).
+func dySignatureSegments(u dy.User) []CommentSegment {
+	var segs []CommentSegment
+	last := 0
+	for _, m := range slices.SortedStableFunc(slices.Values(u.SignatureMentions), func(a, b dy.Mention) int { return a.Start - b.Start }) {
+		if m.Start < last {
+			continue
+		}
+		if m.Start > last {
+			segs = append(segs, CommentSegment{Kind: "text", Text: u.Signature[last:m.Start]})
+		}
+		segs = append(segs, CommentSegment{Kind: "mention", Text: u.Signature[m.Start:m.End], AuthorID: m.SecUID})
+		last = m.End
+	}
+	if segs != nil && last < len(u.Signature) {
+		segs = append(segs, CommentSegment{Kind: "text", Text: u.Signature[last:]})
+	}
+	return segs
 }
 
 func dyUserSummary(u dy.User) string {

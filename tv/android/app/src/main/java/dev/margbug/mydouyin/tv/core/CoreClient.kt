@@ -582,6 +582,13 @@ class CoreClient(
 
     // --- Hongguo ---
 
+    /** The signed-in account's whole 我的预约; it fails rather than leave some out. */
+    suspend fun hongguoReservations(): List<MediaCard> = get<FeedPage>(v1("hongguo", "reservations")).items
+
+    suspend fun createHongguoReservation(seriesId: String) {
+        post<Map<String, String>, Unit>(v1("hongguo", "reservations"), mapOf("seriesId" to seriesId))
+    }
+
     suspend fun deleteHongguoReservation(itemId: String, seriesId: String, online: Boolean) {
         send<Unit>(
             "DELETE",

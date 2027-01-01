@@ -3,6 +3,7 @@ package livehub
 import (
 	"context"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -18,8 +19,8 @@ const biliFollowPages = 10
 // AccountFollows asks each platform's signed-in account which rooms it
 // follows are on air now (#767). Platforms answer on their own: one failing
 // (a proxy refusing the connection, an expired login) keeps the others'.
-// The answers come in the order of the platforms asked.
-func (h *Hub) AccountFollows(ctx context.Context) []live.AccountFollows {
+// The answers come in the order of the platforms asked, skip not among them.
+func (h *Hub) AccountFollows(ctx context.Context, skip ...live.Platform) []live.AccountFollows {
 	type source struct {
 		platform live.Platform
 		ask      func(context.Context) live.AccountFollows
@@ -48,6 +49,7 @@ func (h *Hub) AccountFollows(ctx context.Context) []live.AccountFollows {
 			asks = append(asks, source{platform, provider.AccountFollows})
 		}
 	}
+	asks = slices.DeleteFunc(asks, func(s source) bool { return slices.Contains(skip, s.platform) })
 	out := make([]live.AccountFollows, len(asks))
 	var wg sync.WaitGroup
 	for i, a := range asks {

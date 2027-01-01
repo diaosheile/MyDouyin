@@ -968,6 +968,9 @@ func parseWatchInitialData(initData map[string]any, detail *VideoDetail) {
 					detail.FullDescription = desc
 				}
 			}
+			if p := asMap(x["engagementPanelSectionListRenderer"]); p["panelIdentifier"] == "engagement-panel-comments-section" {
+				detail.CommentsText = panelCount(asMap(p["header"]))
+			}
 			// Comments section continuation token.
 			if detail.CommentsToken == "" {
 				if is := asMap(x["itemSectionRenderer"]); is != nil {
@@ -1039,6 +1042,11 @@ func findLikes(node any, detail *VideoDetail) {
 	}
 }
 
+// panelCount is the number beside a panel's title, 246万 of 评论 246万.
+func panelCount(header map[string]any) string {
+	return textOf(getPath(header, "engagementPanelTitleHeaderRenderer", "contextualInfo"))
+}
+
 // parseCommentsResponse decodes both YouTube's modern Entity Store comments
 // (commentViewModel + commentEntityPayload) and legacy commentRenderer trees.
 func parseCommentsResponse(root map[string]any) CommentPage {
@@ -1056,6 +1064,7 @@ func parseCommentsResponse(root map[string]any) CommentPage {
 	}
 
 	var page CommentPage
+	var rounded string // the count as 246万, for a page without the full one
 	seen := map[string]bool{}
 
 	var walk func(node any)
@@ -1064,7 +1073,9 @@ func parseCommentsResponse(root map[string]any) CommentPage {
 		case map[string]any:
 			if hdr := asMap(x["commentsHeaderRenderer"]); hdr != nil && page.TotalText == "" {
 				page.TotalText = textOf(hdr["countText"])
+				rounded = cmp.Or(rounded, textOf(hdr["commentsCount"]))
 			}
+			rounded = cmp.Or(rounded, panelCount(x))
 			if ct := asMap(x["commentThreadRenderer"]); ct != nil {
 				var c Comment
 				var ok bool
@@ -1126,6 +1137,7 @@ func parseCommentsResponse(root map[string]any) CommentPage {
 		}
 	}
 	walk(root)
+	page.TotalText = cmp.Or(page.TotalText, rounded)
 	page.HasMore = page.Continuation != ""
 	return page
 }

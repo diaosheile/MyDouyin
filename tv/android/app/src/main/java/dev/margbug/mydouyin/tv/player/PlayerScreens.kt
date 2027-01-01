@@ -188,6 +188,8 @@ import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
 import dev.margbug.mydouyin.tv.ui.LocalImageLoader
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
+import dev.margbug.mydouyin.tv.ui.LocalUiSize
+import dev.margbug.mydouyin.tv.ui.OwnTextSize
 import dev.margbug.mydouyin.tv.ui.LocalTouchLayout
 import dev.margbug.mydouyin.tv.ui.TouchLayout
 import dev.margbug.mydouyin.tv.ui.PillButton
@@ -680,9 +682,12 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                     }
                 }
                 if (showFloatingDanmaku && !pb.biliAudioOnly) {
-                    DanmakuLayer(pb, vm.settings, state.live, Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV))
+                    OwnTextSize { DanmakuLayer(pb, vm.settings, state.live, Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV)) }
                 }
-                if (!pb.biliAudioOnly && lyrics.isEmpty()) SubtitleLayer(pb, vm.settings, Modifier.align(Alignment.BottomCenter).padding(bottom = if (phase == LongPhase.BottomDrawer) 230.dp else 64.dp, start = 96.dp, end = 96.dp))
+                val captionLift = if (phase == LongPhase.BottomDrawer) LocalUiSize.current.forText(230.dp) else 64.dp
+                if (!pb.biliAudioOnly && lyrics.isEmpty()) OwnTextSize {
+                    SubtitleLayer(pb, vm.settings, Modifier.align(Alignment.BottomCenter).padding(bottom = captionLift, start = 96.dp, end = 96.dp))
+                }
                 if (session == null) {
                     if (audio == null) StatusMessage("正在解析播放地址…", Modifier.align(Alignment.Center))
                 } else {
@@ -1969,7 +1974,7 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
                     )
                     // Over the whole screen, not the narrow stage of a 9:16 video (#1017).
                     if (showFloatingDanmaku) {
-                        DanmakuLayer(pb, vm.settings, session?.isLive == true, Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV))
+                        OwnTextSize { DanmakuLayer(pb, vm.settings, session?.isLive == true, Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV)) }
                     }
 
                     FadingPanel(infoShown || docked, Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -2147,15 +2152,17 @@ private fun ShortVideoStage(
                 ),
             )
         }
-        SubtitleLayer(
-            pb, vm.settings,
-            Modifier.align(Alignment.BottomCenter)
-                .then(
-                    if (isTv) Modifier
-                    else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
-                )
-                .padding(bottom = subtitleInset, start = 12.dp, end = 12.dp),
-        )
+        OwnTextSize {
+            SubtitleLayer(
+                pb, vm.settings,
+                Modifier.align(Alignment.BottomCenter)
+                    .then(
+                        if (isTv) Modifier
+                        else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+                    )
+                    .padding(bottom = subtitleInset, start = 12.dp, end = 12.dp),
+            )
+        }
         when (overlay) {
             ShortStageOverlay.NONE -> Unit
             ShortStageOverlay.SEAMLESS_LOADING -> {
@@ -2469,7 +2476,7 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                         LazyColumn(listModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             itemsIndexed(rel.value, key = { i, it -> "${it.source.id}:${it.id}:$i" }) { i, card ->
                                 RelatedWorkRow(
-                                    card,
+                                    vm.hongguoReservations.marked(card),
                                     if (isTv && i == 0) Modifier.focusRequester(first) else Modifier,
                                 ) { vm.playRelatedCard(card) }
                             }

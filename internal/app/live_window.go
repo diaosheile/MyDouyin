@@ -492,7 +492,7 @@ func (lw *liveWindow) shortcuts(c *ui.Context, root ui.Element) {
 }
 
 const (
-	liveWindowBarH  = 42
+	liveWindowBarH  = 32
 	liveWindowChatW = 304
 )
 
@@ -592,9 +592,10 @@ func (lw *liveWindow) sizeMenu(m *ui.Menu) {
 	}
 }
 
-// topBar floats over the picture, showing and hiding with the bar below it.
+// topBar floats over the picture, showing and hiding with the bar below it. Its
+// words are the size of the tags under it (#1936).
 func (lw *liveWindow) topBar(c *ui.Context, alpha float32, want bool) {
-	row := ui.Row(c.Key("live-win-title")).Absolute().Top(0).Left(0).Right(0).Height(liveWindowBarH).Gap(8).AlignItems(ui.Center).
+	row := ui.Row(c.Key("live-win-title")).Absolute().Top(0).Left(0).Right(0).Height(liveWindowBarH).Gap(6).AlignItems(ui.Center).
 		Opacity(alpha).Gradient(ui.RGBA(0, 0, 0, 0.72), ui.RGBA(0, 0, 0, 0), 180).DragWindow()
 	if !want {
 		row.PassThrough()
@@ -604,22 +605,26 @@ func (lw *liveWindow) topBar(c *ui.Context, alpha float32, want bool) {
 	if lw.chatOpen { // 互动 is at the window's right, under its buttons
 		right = onOff(lw.chatOver, float32(liveWindowChatW), 0)
 	}
-	row.Padding(0, 12+right, 0, 12+bar.Left).Children(func() {
-		livePlatformBadge(c, lw.cell.platform, 18).Tooltip(tl(livePlatformLabel(lw.cell.platform)))
-		rawText(c, lw.cell.displayTitle()).FontSize(13).FontWeight(boldWeight(600)).TextColor(white).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-		if livepkg.IsDesktopOnly(lw.cell.platform) && iconButton(c.Key("live-win-browser"), iconLink, 14, white, "在浏览器中观看").Tooltip(tl("在浏览器中观看")).Clicked() {
+	row.Padding(0, 8+right, 0, 8+bar.Left).Children(func() {
+		livePlatformBadge(c, lw.cell.platform, 14).Tooltip(tl(livePlatformLabel(lw.cell.platform)))
+		rawText(c, lw.cell.displayTitle()).FontSize(11).FontWeight(500).TextColor(white).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		if livepkg.IsDesktopOnly(lw.cell.platform) && iconButton(c.Key("live-win-browser"), iconLink, 12, white, "在浏览器中观看").Tooltip(tl("在浏览器中观看")).Clicked() {
 			lw.app.liveOpenBrowser(lw.cell)
 		}
-		if chip(c.Key("live-win-dock"), "收回主窗口", true).Label(tl("收回主窗口")).Clicked() {
+		dock := ui.ButtonBase(c.Key("live-win-dock")).Height(22).PaddingX(7).Radius(6).Shrink(0).Center().FocusRing(false).Label(tl("收回主窗口"))
+		if dock.Hovered() {
+			dock.Background(ui.RGBA(255, 255, 255, 0.12))
+		}
+		if dock.Children(func() { ui.Text(c, tl("收回主窗口")).FontSize(11).FontWeight(500).TextColor(white).SingleLine() }).Clicked() {
 			lw.dockToMain()
 			return
 		}
 		label := onOff(lw.pinned, "取消置顶", "置顶")
-		if iconButton(c.Key("live-win-pin"), onOff(lw.pinned, iconPinFilled, iconPin), 15, onOff(lw.pinned, pal.accent, white), label).Tooltip(tl(label)).Clicked() {
+		if iconButton(c.Key("live-win-pin"), onOff(lw.pinned, iconPinFilled, iconPin), 12, onOff(lw.pinned, pal.accent, white), label).Tooltip(tl(label)).Clicked() {
 			lw.togglePin()
 		}
 		// Beside the window's own close button at the right, a second would be one too many.
-		if bar.Right == 0 && iconButton(c.Key("live-win-close"), iconClose, 15, white, "关闭窗口").Tooltip(tl("关闭窗口")).Clicked() {
+		if bar.Right == 0 && iconButton(c.Key("live-win-close"), iconClose, 12, white, "关闭窗口").Tooltip(tl("关闭窗口")).Clicked() {
 			lw.close()
 		}
 	})

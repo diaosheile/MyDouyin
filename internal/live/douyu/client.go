@@ -24,8 +24,7 @@ const (
 	DesktopUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36 Edg/136.0.0.0"
 	MobileUA  = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
-	DefaultDID   = "10000000000000000000000000001501"
-	DefaultWSURL = "wss://danmuproxy.douyu.com:8506/"
+	DefaultDID = "10000000000000000000000000001501"
 
 	defaultWebBaseURL    = "https://www.douyu.com"
 	defaultMobileBaseURL = "https://m.douyu.com"
@@ -35,6 +34,19 @@ const (
 	maxRedirectHops  = 8
 	maxRIDCacheSize  = 512
 )
+
+// defaultWSURLs are the ports of the anonymous danmaku edge. A node may serve
+// only some of them: on 2026-12-31 one refused 8506 alone (#1938). The wsproxy
+// list /lapi/live/gateway/web/<rid> gives out is no stand-in: it hangs up on
+// an anonymous login before any chat.
+var defaultWSURLs = []string{
+	"wss://danmuproxy.douyu.com:8501/",
+	"wss://danmuproxy.douyu.com:8502/",
+	"wss://danmuproxy.douyu.com:8503/",
+	"wss://danmuproxy.douyu.com:8504/",
+	"wss://danmuproxy.douyu.com:8505/",
+	"wss://danmuproxy.douyu.com:8506/",
+}
 
 var (
 	// ErrRoomOffline indicates the room is currently not broadcasting.
@@ -116,8 +128,8 @@ type Client struct {
 	WebBaseURL      string
 	MobileBaseURL   string
 	PassportBaseURL string
-	WSURL           string
-	ChatWSURL       string // the signed-in chat edge SendChat speaks through
+	WSURLs          []string // danmaku endpoints, tried in turn
+	ChatWSURL       string   // the signed-in chat edge SendChat speaks through
 
 	// OnCookiesUpdated persists renewed Set-Cookie headers back to the caller's
 	// cookie store (#1307). CookieUpdatedAt reports when those cookies were last
@@ -182,7 +194,7 @@ func NewClient(httpClient *http.Client, cookieFunc func() string) *Client {
 		WebBaseURL:      defaultWebBaseURL,
 		MobileBaseURL:   defaultMobileBaseURL,
 		PassportBaseURL: defaultPassportBaseURL,
-		WSURL:           DefaultWSURL,
+		WSURLs:          defaultWSURLs,
 		signCache:       newSignerCache(),
 		ridCache:        make(map[string]string),
 	}
@@ -200,13 +212,6 @@ func (c *Client) mobileBase() string {
 		return strings.TrimRight(strings.TrimSpace(c.MobileBaseURL), "/")
 	}
 	return defaultMobileBaseURL
-}
-
-func (c *Client) wsEndpoint() string {
-	if strings.TrimSpace(c.WSURL) != "" {
-		return strings.TrimSpace(c.WSURL)
-	}
-	return DefaultWSURL
 }
 
 func (c *Client) roomReferer(rid string) string {

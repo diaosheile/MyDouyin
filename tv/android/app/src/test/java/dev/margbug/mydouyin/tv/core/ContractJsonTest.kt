@@ -1,5 +1,6 @@
 package dev.margbug.mydouyin.tv.core
 
+import dev.margbug.mydouyin.tv.ui.phone.creatorHeroInfo
 import dev.margbug.mydouyin.tv.ui.webdavSyncStatus
 import java.io.File
 import java.util.TimeZone
@@ -91,6 +92,11 @@ class ContractJsonTest {
         assertEquals(CoverFormat.AUTO, card.coverFormat)
         assertEquals(145, card.progressSec)
 
+        val hero = creatorHeroInfo(fixture("creatorHero", MediaCard.serializer()))
+        assertEquals(hero.signature, hero.signatureSegments.joinToString("") { it.text })
+        assertEquals(CommentSegment("mention", "@小臭鱼香rose（恩师SHUE）", authorId = "sec-m1"), hero.signatureSegments[1])
+        assertEquals(listOf("女·20岁", "河南·郑州", "郑州大学", "认证：舞蹈博主"), hero.tags)
+
         val channelsResponse = fixture("channelsResponse", ChannelsResponse.serializer())
         val channels: List<ChannelTab> = channelsResponse.channels
         assertEquals(listOf(ChannelKind.SHELVES, ChannelKind.LIVE), channels.map { it.kind })
@@ -148,6 +154,8 @@ class ContractJsonTest {
         assertTrue(session.authorAvatar.contains("source=bili"))
         assertEquals(StreamType.HLS, session.streamKind)
         assertEquals(DanmakuMode.VOD, session.danmaku.mode)
+        assertEquals("https://live.bilibili.com/21678026", session.webUrl)
+        assertEquals("cn-jsyz-ct-03-90.bilivideo.com" to "flv", session.streamHost to session.streamProtocol)
         assertEquals(listOf("BV1"), session.routes.single { it.id == "season" }.episodes.map { it.id })
         assertEquals(Chapter("正文", 15, 90, "https://example.com/chapter.jpg"), session.chapters.single())
         assertTrue(session.subtitles.single().bilingual)
@@ -526,7 +534,7 @@ class ContractJsonTest {
         val core = fixtures["settings"]!!.jsonObject
         val s = CoreJson.decodeFromString(TvSettings.serializer(), core.toString())
         assertEquals(listOf("剧透"), s.danmakuBlock)
-        assertTrue(s.danmakuBehindHeader && s.showAINotice && s.autoNextShuffle && s.douyinPauseAtEnd && s.douyinCompactRail)
+        assertTrue(s.danmakuBehindHeader && s.showAINotice && s.autoNextShuffle && s.douyinPauseAtEnd && s.douyinLoopSingle && s.douyinCompactRail)
         assertEquals(VideoScaleMode.FIT_CENTER, s.shortVideoScale)
         assertEquals(Mode.TVBOX, s.defaultMode)
         assertFalse(s.tvboxUseProxy)

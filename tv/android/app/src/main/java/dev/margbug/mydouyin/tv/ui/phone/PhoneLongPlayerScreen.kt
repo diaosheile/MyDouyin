@@ -195,6 +195,7 @@ import dev.margbug.mydouyin.tv.ui.theme.MyDouyinTvTheme
 import androidx.lifecycle.viewModelScope
 import dev.margbug.mydouyin.tv.R
 import dev.margbug.mydouyin.tv.player.rememberBehindLive
+import dev.margbug.mydouyin.tv.player.sessionShareUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -212,6 +213,9 @@ internal fun phoneLongCommentsEnabled(s: PlaySession): Boolean =
     !s.isLive && (s.source == Mode.BILI || s.source == Mode.YOUTUBE || s.source == Mode.RENREN)
 
 internal enum class LongPanelTab(val label: String) { OVERVIEW("简介"), COMMENTS("评论"), CHAT("弹幕") }
+
+/** What the panel beside the picture is called: a live room's chat, or a video's 简介 and 评论. */
+private fun sidebarName(live: Boolean) = if (live) "弹幕栏" else "详情栏"
 
 internal fun phoneLongTabs(s: PlaySession?): List<LongPanelTab> = buildList {
     add(LongPanelTab.OVERVIEW)
@@ -308,6 +312,7 @@ private sealed interface LongSheet {
     data class Settings(val section: SettingsSection) : LongSheet
     data class Channels(val addToGrid: Boolean) : LongSheet
     data object Comments : LongSheet
+    data object LiveInfo : LongSheet
 }
 
 private enum class SettingsSection { SPEED, SUBTITLES, DANMAKU, SKIP }
@@ -447,8 +452,11 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
         vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN))
         vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.UP))
     }
+    var fullscreenSidebarOpen by rememberSaveable { mutableStateOf(false) }
     fun enterFullscreen() {
         haptics.tap()
+        // A video's 全屏 is the picture alone each time, whatever was opened beside it in the last one (#1937).
+        if (!state.live) fullscreenSidebarOpen = false
         if (turns && phoneLongFullscreenRotates(pb.videoAspect, config.smallestScreenWidthDp) && !grid) pb.manualLandscape = true
         else inPlaceFullscreen = true
     }
@@ -469,7 +477,6 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     val position = rememberPositionState(pb, session?.sessionId)
     val layoutPrefs = rememberPhoneLiveLayoutPrefs(context)
     val density = LocalDensity.current
-    var fullscreenSidebarOpen by rememberSaveable { mutableStateOf(false) }
     val share = { shareSession(context, session, card) }
     val host = OverviewHost(
         share = share,
@@ -484,12 +491,19 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val screenWidth = maxWidth
         val screenHeight = maxHeight
-        val sideBySide = isLiveSideBySide(state.live, station, screenWidth, screenHeight)
+        val sideBySide = isSideBySide(state.live, station, tablet, screenWidth, screenHeight)
         val portraitLiveSplit = state.live && !station && !fullscreen && !sideBySide
-        val sidebarOpen = sideBySide && (if (inPlaceFullscreen) fullscreenSidebarOpen else layoutPrefs.landscapeSidebarOpen)
+        val sidebarOpen = sideBySide && when {
+            inPlaceFullscreen -> fullscreenSidebarOpen
+            state.live -> layoutPrefs.landscapeSidebarOpen
+            else -> layoutPrefs.videoSidebarOpen
+        }
         fun setSidebarOpen(open: Boolean) {
-            if (inPlaceFullscreen) fullscreenSidebarOpen = open
-            else layoutPrefs.updateLandscapeSidebarOpen(open)
+            when {
+                inPlaceFullscreen -> fullscreenSidebarOpen = open
+                state.live -> layoutPrefs.updateLandscapeSidebarOpen(open)
+                else -> layoutPrefs.updateVideoSidebarOpen(open)
+            }
         }
 
         var draggingPortrait by remember { mutableStateOf(false) }
@@ -729,7 +743,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                         currentRatio = currentSidebarRatio,
                         range = LIVE_LANDSCAPE_MIN_SIDEBAR_RATIO..LIVE_LANDSCAPE_MAX_SIDEBAR_RATIO,
                         tag = LIVE_LANDSCAPE_DIVIDER_TAG,
-                        description = "拖动调节侧边弹幕栏宽度，双击恢复默认",
+                        description = "拖动调节${sidebarName(state.live)}宽度，双击恢复默认",
                         dragging = draggingSidebar,
                         onDragStart = { draggingSidebar = true; sidebarDragRatio = currentSidebarRatio; haptics.tick() },
                         onDragDeltaPx = { dx -> sidebarDragRatio = clampLandscapeSidebarRatio((sidebarDragRatio ?: currentSidebarRatio) - dx / totalWidthPx) },
@@ -829,6 +843,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 is LongSheet.Picker -> session?.let { PhoneLongPickerSheet(vm, it, open.tab) { sheet = null } }
                 is LongSheet.Settings -> session?.let { SettingsSheet(vm, it, open.section) { sheet = null } }
                 is LongSheet.Channels -> ChannelsSheet(vm, pool, open.addToGrid) { sheet = null }
+                LongSheet.LiveInfo -> session?.let { PhoneLiveInfoSheet(pb, it) { sheet = null } }
                 LongSheet.Comments -> comments?.let { PhoneCommentsSheet(it, core, vm::startVerification) { sheet = null } }
             }
         }
@@ -1180,14 +1195,14 @@ private fun StageTopBar(
                     .background(if (sidebarOpen) LocalAccent.current.copy(alpha = 0.28f) else Color(0x40000000))
                     .clickable(onClick = onToggleSidebar)
                     .testTag(LIVE_SIDEBAR_TOGGLE_TAG)
-                    .semantics { contentDescription = if (sidebarOpen) "收起弹幕栏" else "展开弹幕栏" }
+                    .semantics { contentDescription = (if (sidebarOpen) "收起" else "展开") + sidebarName(live) }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 PhoneIcon(PhoneIcons.Comment, null, Modifier.size(15.dp), tint = Color.White)
                 PhoneText(
-                    if (sidebarOpen) "收起" else "弹幕栏",
+                    if (sidebarOpen) "收起" else sidebarName(live),
                     style = PhoneTypography.meta.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     color = Color.White,
                     maxLines = 1,
@@ -1537,7 +1552,7 @@ private fun LowerPanel(
                             .clip(CircleShape)
                             .clickable(onClick = onCollapseSidebar)
                             .testTag(LIVE_SIDEBAR_CLOSE_TAG)
-                            .semantics { contentDescription = "关闭弹幕栏" },
+                            .semantics { contentDescription = "关闭" + sidebarName(session?.isLive == true) },
                         contentAlignment = Alignment.Center,
                     ) {
                         PhoneIcon(PhoneIcons.ChevronRight, null, Modifier.size(18.dp), tint = tokens.textSecondary)
@@ -1673,12 +1688,13 @@ private fun MoreSheet(vm: AppViewModel, s: PlaySession, card: MediaCard?, grid: 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             PhoneText("播放设置", style = PhoneTypography.sheetTitle)
             val pickers = longPickerTabs(s, vm.playback.embeddedAudioTracks)
-            if (pickers.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (pickers.isNotEmpty() || s.isLive) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (LongPickerTab.QUALITY in pickers) PhoneSecondaryButton(
                     listOfNotNull(s.qualities.firstOrNull { it.active }?.label, s.routes.firstOrNull { it.active }?.name).joinToString(" · ").ifBlank { "画质与线路" },
                     { onOpen(LongSheet.Picker(LongPickerTab.QUALITY)) }, leadingIcon = PhoneIcons.Sliders,
                 )
                 if (LongPickerTab.EPISODES in pickers) PhoneSecondaryButton("选集 (${s.episodes.size})", { onOpen(LongSheet.Picker(LongPickerTab.EPISODES)) }, leadingIcon = PhoneIcons.ListIcon)
+                if (s.isLive) PhoneSecondaryButton("直播信息", { onOpen(LongSheet.LiveInfo) }, leadingIcon = PhoneIcons.Wifi)
             }
             if (s.source == Mode.BILI && !grid) {
                 SwitchRow("只听声音", "关闭视频画面，继续播放音频", vm.playback.biliAudioOnly) { vm.playback.toggleBiliAudioOnly() }
@@ -1894,8 +1910,10 @@ private fun shareSession(context: Context, s: PlaySession?, card: MediaCard?) {
     val source = s?.source ?: card?.source ?: return
     val id = card?.takeIf { it.source == source }?.id ?: s?.id ?: return
     val title = s?.title?.ifBlank { null } ?: card?.title.orEmpty()
+    // The share sheet's 复制 takes the whole text: a room's is its address alone, which then opens as it is (#1944).
+    if (s?.isLive == true) return sharePlainText(context, sessionShareUrl(s) ?: title, subject = title)
     val link = when (source) {
-        Mode.BILI -> if (s?.isLive == true) "" else "https://www.bilibili.com/video/$id"
+        Mode.BILI -> "https://www.bilibili.com/video/$id"
         Mode.YOUTUBE -> "https://www.youtube.com/watch?v=$id"
         else -> ""
     }

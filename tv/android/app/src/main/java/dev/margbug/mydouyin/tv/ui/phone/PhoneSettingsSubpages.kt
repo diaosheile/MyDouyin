@@ -627,7 +627,7 @@ internal fun LocalT3SwitchRow(vm: AppViewModel) {
         PhoneIcons.ShieldCheck,
         "本机 T3 DEX 引擎（实验）",
         on,
-        subtitle = if (on) "仅支持含 classes.dex 的 JAR，请只用可信订阅；要扫码登录的网盘源仍需桌面伴侣" else "桌面伴侣未配对或断开时，由本机在独立进程运行 TVBox 的 JAR 源",
+        subtitle = if (on) "仅支持含 classes.dex 的 JAR，请只用可信订阅；网盘源要登录时会弹出二维码" else "桌面伴侣未配对或断开时，由本机在独立进程运行 TVBox 的 JAR 源",
     ) { enabled -> vm.updateSettings { it.copy(tvboxLocalT3 = enabled) } }
 }
 
@@ -1033,6 +1033,22 @@ internal fun PhoneAccountsProxyPage(vm: AppViewModel, onBack: () -> Unit, openPi
                     ) { show -> set { it.copy(hideTvboxDisk = !show) } }
                 }
                 if (Mode.BILI !in hidden) add {
+                    SettingsSwitchRow(
+                        PhoneIcons.EyeOff,
+                        "B 站隐藏顶部推荐",
+                        vm.biliHidesBanner,
+                        subtitle = "首页不再轮播大图，视频回到下方列表",
+                    ) { on -> vm.updateBiliHidesBanner(on) }
+                }
+                if (Mode.BILI !in hidden) add {
+                    SettingsSwitchRow(
+                        PhoneIcons.EyeOff,
+                        "B 站隐藏继续观看",
+                        vm.biliHidesResume,
+                        subtitle = "只隐藏首页提示，记录仍在「片库」",
+                    ) { on -> vm.updateBiliHidesResume(on) }
+                }
+                if (Mode.BILI !in hidden) add {
                     SettingsValueRow(PhoneIcons.Headphones, "B 站默认最高音质", biliAudioTierLabel(s.biliAudioQuality)) { openPicker(biliAudioPicker(vm)) }
                 }
                 if (Mode.BILI !in hidden) add {
@@ -1112,7 +1128,7 @@ internal fun PhoneAccountsProxyPage(vm: AppViewModel, onBack: () -> Unit, openPi
                 if (vis.showDouyinOptions) {
                     add {
                         LaunchedEffect(Unit) { vm.loadDouyinChannelCatalog() }
-                        SettingsSwitchRow(PhoneIcons.Search, "隐藏抖音热搜", s.hideDouyinHot) { hide -> set { it.copy(hideDouyinHot = hide) } }
+                        SettingsSwitchRow(PhoneIcons.Search, "隐藏抖音热搜", s.hideDouyinHot || vm.hidesHotSearch, enabled = !vm.hidesHotSearch) { hide -> set { it.copy(hideDouyinHot = hide) } }
                     }
                     add {
                         SettingsSwitchRow(

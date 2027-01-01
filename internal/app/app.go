@@ -948,6 +948,7 @@ type app struct {
 	settingsCompOpen         bool            // collapsible 客厅电视伴侣 panel
 	settingsDAVOpen          bool            // collapsible WebDAV 云同步 panel
 	settingsSponsorOpen      bool            // collapsible B 站空降助手 panel (#278)
+	settingsBiliBarOpen      bool            // collapsible MyBili 播放页底栏 panel (#1961)
 	settingsFQTTSOpen        bool            // collapsible 番茄小说听书 panel (#355)
 	sponsor                  sponsorSettings
 	settingsFile             string      // where the settings are kept, "" not to keep them
@@ -985,7 +986,8 @@ type app struct {
 	brandMenuDown         bool
 	brandMenuHover        map[string]bool // by modeGroup.key
 	quitConfirmOpen       bool
-	brandHoverAt          time.Time               // last pointer hover over brand-cluster for quick sibling tab linger
+	brandQuickOpen        bool
+	brandQuickCloseAt     time.Time
 	groupLast             map[string]appMode      // the mode last used of each group, by modeGroup.key
 	modes                 modeLayout              // their order, their groups and the ones hidden from the lists (#197, #1737)
 	groupNaming           string                  // what 频道顺序与显示 takes a group name for: a modeGroup.key
@@ -993,6 +995,8 @@ type app struct {
 	groupBox              ui.Handle
 	dyDock                dockLayout
 	biliSidebar           dockLayout
+	biliSeasonByDate      map[int64]bool // the 合集, by id, whose order was chosen since launch: by publish time, or as B站 has it (#1965)
+	biliBar               dockLayout              // the B 站 player's bar (#1961)
 	edge                  modeDock            // the mode switcher out of the window's left edge
 	edgeModesOpen         bool                // the other modes listed beside a dock at the edge over a video (#890)
 	dockOff               bool                // 边缘浮窗 off: the left edge brings no dock out
@@ -1119,6 +1123,9 @@ type app struct {
 	// ytAnonymous has MyYouTube play without its logins until YouTube wants
 	// one: 播放时携带 YouTube 登录态 off (#1349). Watch reads it off the UI thread.
 	ytAnonymous atomic.Bool
+	// ytLocale is the content language and region YouTube is asked for, read
+	// off the UI thread too (#1863).
+	ytLocale atomic.Pointer[[2]string]
 
 	newYTService  func(yt.Config) yt.Service // test hook for lazy YouTube service creation
 	openYTStream  func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)

@@ -237,6 +237,8 @@ type StreamPlan struct {
 	RealRoomID     string            `json:"realRoomId,omitempty"`
 	Title          string            `json:"title,omitempty"`
 	Anchor         string            `json:"anchor,omitempty"`
+	AnchorID       string            `json:"anchorId,omitempty"` // the host's account, where its page opens in the app (Bilibili)
+	Avatar         string            `json:"avatar,omitempty"`
 	Category       string            `json:"category,omitempty"`
 	State          LiveState         `json:"state"`
 	FlvURL         string            `json:"flvUrl,omitempty"`

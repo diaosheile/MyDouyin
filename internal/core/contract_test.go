@@ -50,6 +50,7 @@ func contractFixtures() map[string]any {
 	settings.DanmakuBlock = []string{"剧透"}
 	settings.DanmakuBehindHeader, settings.ShowAINotice = true, true
 	settings.AutoNextShuffle, settings.DouyinPauseAtEnd, settings.DouyinCompactRail = true, true, true
+	settings.DouyinLoopSingle = true
 	settings.PreferredQuality = "1080P"
 	settings.BiliAudioQuality = "flac"
 	settings.YouTubeQuality = 1440
@@ -172,6 +173,13 @@ func contractFixtures() map[string]any {
 			QRLogins: []QRLogin{{ID: "main", Title: "主站扫码登录"}},
 		},
 		"mediaCard": card,
+		"creatorHero": dyUserCard(nil, nil, nil, dy.User{
+			ID: "sec-u1", UID: "2001", Name: "林", Handle: "52451718156", Place: "河南",
+			Signature:         "恩师@小臭鱼香rose（恩师SHUE） 加油",
+			SignatureMentions: []dy.Mention{{Start: len("恩师"), End: len("恩师@小臭鱼香rose（恩师SHUE）"), SecUID: "sec-m1"}},
+			Followers:         55000, Following: 1287, Liked: 301000, Works: 34,
+			Gender: "女", Age: 20, Region: "河南·郑州", School: "郑州大学", Verified: "舞蹈博主",
+		}, true),
 		"channelsResponse": map[string]any{
 			"channels": []ChannelTab{
 				{ID: "discover", Title: "发现", Kind: "shelves"},
@@ -303,6 +311,9 @@ func contractFixtures() map[string]any {
 			AspectRatio:       1.7777,
 			StreamURL:         "http://127.0.0.1:43211/s/xxxx/stream.m3u8",
 			StreamType:        "hls",
+			WebURL:            "https://live.bilibili.com/21678026",
+			StreamHost:        "cn-jsyz-ct-03-90.bilivideo.com",
+			StreamProtocol:    "flv",
 			Headers:           map[string]string{},
 			AudioURL:          "",
 			VolumeGain:        0.75,
